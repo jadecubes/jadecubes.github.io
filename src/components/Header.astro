@@ -5,9 +5,9 @@ import HeaderLink from './HeaderLink.astro';
 
 <header>
 	<nav>
-		<h2>
+		<p class="site-title">
 			<a href="/">{SITE_TITLE}</a>
-		</h2>
+		</p>
 		<div class="internal-links">
 			<HeaderLink href="/">Home</HeaderLink>
 			<HeaderLink href="/blog">Blog</HeaderLink>
@@ -54,13 +54,15 @@ import HeaderLink from './HeaderLink.astro';
 		background: var(--surface);
 		border-bottom: 1px solid rgb(var(--gray-light));
 	}
-	h2 {
+	.site-title {
+		font-weight: 700;
+		line-height: 1.2;
 		margin: 0;
 		font-size: 1em;
 	}
 
-	h2 a,
-	h2 a.active {
+	.site-title a,
+	.site-title a.active {
 		text-decoration: none;
 	}
 	nav {
@@ -100,7 +102,7 @@ import HeaderLink from './HeaderLink.astro';
 	:global(:root:not([data-theme='light'])) .icon-moon {
 		display: none;
 	}
-	h2 a {
+	.site-title a {
 		white-space: nowrap;
 	}
 	@media (max-width: 720px) {
@@ -113,7 +115,7 @@ import HeaderLink from './HeaderLink.astro';
 			width: 100%;
 			margin-left: -0.5em;
 		}
-		nav h2 a {
+		nav .site-title a {
 			padding-bottom: 0.25em;
 		}
 		.internal-links :global(a) {

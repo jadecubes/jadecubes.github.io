@@ -11,5 +11,7 @@ const { date } = Astro.props;
 		year: 'numeric',
 		month: 'short',
 		day: 'numeric',
+		// Dates in frontmatter are UTC midnight; format in UTC so the day never shifts.
+		timeZone: 'UTC',
 	})}
 </time>

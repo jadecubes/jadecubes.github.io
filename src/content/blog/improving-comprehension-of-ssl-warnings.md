@@ -12,7 +12,7 @@ Can a direct question and a familiar analogy help people understand a browser ce
 
 ## Introduction
 
-The internet, one of the greatest inventions of the 20th century, speeds up the spread of information and knowledge, but it has also become a hotbed of crime. In 2018, reported losses from internet crime in the United States reached about $2.7 billion (FBI, 2019). To secure cyberspace, SSL/TLS was designed and introduced to websites to protect internet users from data breaches. An SSL/TLS connection is set up when a browser user opens a web page through HTTPS.
+The internet, one of the greatest inventions of the 20th century, speeds up the spread of information and knowledge, but it has also become a hotbed of crime. In 2018, reported losses from internet crime in the United States reached about $2.7 billion (FBI, 2019). To secure cyberspace, SSL/TLS was designed and introduced to websites to protect the data that users exchange with them from eavesdropping and tampering. An SSL/TLS connection is set up when a browser user opens a web page through HTTPS.
 
 At a high level, an HTTPS connection is set up as follows:
 
@@ -37,7 +37,7 @@ The HTTPS page loads if everything goes well. If the certificate validation fail
 
 *Figure 1d. Firefox 74*
 
-Trained information technology professionals have the knowledge to understand the security risk that an SSL warning describes. Other people, who don't understand what the warning means, might continue to the website. This can expose their personal information.
+Trained information technology professionals have the knowledge to understand the security risk that an SSL warning describes. People without that training may not understand the warning and might continue to the website. This can expose their personal information.
 
 To increase understanding of this warning, I designed another warning. I evaluated its effectiveness by comprehension: how well a user understands the data risk of continuing to the website.
 
@@ -49,7 +49,7 @@ I was motivated by my best friend's experience. The current SSL warnings also ha
 
 ### My Friend's Story
 
-Around Christmas Eve in 2014, my best friend was phished and lost $150,000 in a week, the savings she had built up from three years of salary. Worse, she had to hide it from her family and pretend everything was fine. She survived, but loneliness, humiliation, desperation, and sadness turned her into someone I barely recognized. Her loss didn't involve a certificate warning, but it showed me how easily people trust what they see online, and how much one misunderstood signal can cost. Witnessing this, I decided to use my skills and knowledge to make cyberspace safer.
+Around Christmas Eve in 2014, my best friend was phished and lost $150,000 in a week: the savings she had built up from three years of salary. Worse, she had to hide it from her family and pretend everything was fine. She survived, but loneliness, humiliation, desperation, and sadness turned her into someone I barely recognized. Her loss didn't involve a certificate warning, but it showed me how easily people trust what they see online, and how much one misunderstood signal can cost. Witnessing this, I decided to use my skills and knowledge to make cyberspace safer.
 
 ### Definition of Comprehension
 
@@ -90,7 +90,7 @@ Based on literature from different fields, I propose a new warning design for we
 
 ### Layout
 
-In graphic design, text is usually left-aligned because a straight left edge is easier to read (Ambrose Designs, 2014), as Figure 3 shows. This explains why the image, warning title and paragraph of the SSL warnings in Figure 1 are all left-aligned.
+In graphic design, text is usually left-aligned because a straight left edge is easier to read (Ambrose Designs, 2014), as Figure 3 shows. This may explain why the titles and paragraphs of the SSL warnings in Figure 1 are all left-aligned.
 
 ![The same two paragraphs set two ways. Left-aligned text has a straight left edge, so each line starts at the same edge. Centered text has a ragged left edge, so each line starts at a different edge.](../../assets/ssl-warnings/fig3-alignment-comparison.png)
 
@@ -101,7 +101,7 @@ It's reasonable to display text in left-aligned paragraphs. However, I decided t
 - The image is not text, so it is not read as text. I placed it in the middle to give the viewer a clear idea of the issue they are facing.
 - Because asking a question helps the viewer understand, this SSL warning design asks the viewer a direct question. So I show a question-mark image above the title.
 
-### The Question-mark Image
+### The Question-Mark Image
 
 To prompt users to think more before they move on, and to alert them that they are responsible for their decisions, I added a question-mark image. It reminds them that now is the time to make a good decision.
 
@@ -109,7 +109,7 @@ To prompt users to think more before they move on, and to alert them that they a
 
 Specifically, the question is, "Are you the next victim?" This question helps users understand the worst consequence they might face.
 
-### Analogy
+### The Conversation Analogy
 
 I convert the concept of an internet connection into a conversation between two parties. In a conversation, people can spread hatred or show gratitude — either good or bad things can happen. The same is true of an internet connection.
 
@@ -124,7 +124,7 @@ The new SSL warning design is expected to increase the user's understanding of t
 In the survey, respondents were first asked to imagine that an SSL warning appears in Chrome when they try to connect to Bank of America's official site. Then they answered the questions below:
 
 1. What might happen if you ignore this SSL warning and continue to connect this Bank of America website?
-2. Which steps may you take after reading such an SSL warning?
+2. Which steps may you take after reading such a SSL warning?
 3. Let's imagine another situation. If you ignored this warning while paying bills online, how likely is it that a hacker could see your bank account balance?
 4. Do you think this new SSL warning design is more understandable than the original one? Tell us your opinions.
 
@@ -138,13 +138,25 @@ The survey received 103 responses.
 
 #### Demographics
 
-Most of the survey respondents are students at Tufts University, my colleagues and friends. The majority of respondents are between 18 and 64 years old.
+Most of the survey respondents were Tufts University students, colleagues, or friends of mine. The majority of respondents were between 18 and 64 years old.
 
 #### Discussion
 
-With this new design, 84.5% of respondents realized the potential data risk (Figure 4). When asked what they would do next, the most common answer (44.7%) was to contact the other party, Bank of America in this survey, to figure things out (Figure 5). Interestingly, 35% of them would rather continue this connection if things were really urgent. In the bill-paying situation, 68% rated it likely (4 or 5 on the scale) that a hacker could see their account balance (Figure 6).
+With this new design, 84.5% of respondents identified the potential data risk (Figure 4). When asked what they would do next, the most common answer (44.7%) was to contact the other party, Bank of America in this survey, to figure things out (Figure 5). Interestingly, 35% of respondents said they would continue this connection if things were really urgent. In the bill-paying situation, 68% rated it likely (4 or 5 on the scale) that a hacker could see their account balance (Figure 6).
 
-In the short-answer question, some respondents indicated that the new design is more alarming, personal, and understandable. However, it's important to note that other respondents found the new design's direct question too frightening, and said it felt like antivirus spam. Some also suggested that the exclamation-mark image of the old design is more alarming and therefore better. Some respondents also mentioned that they still don't know what to do next when either warning design shows. Table 1 summarizes this feedback.
+![Bar chart of 103 responses: bank username and password might be stolen, 87 (84.5%); malware might be installed, 40 (38.8%); hackers might log in to your bank account, 71 (68.9%); bank account configuration might be changed, 71 (68.9%); phone calls from hackers, 45 (43.7%)](../../assets/ssl-warnings/fig4-q1-responses.png)
+
+*Figure 4. Responses to the question, "What might happen if you ignore this SSL warning and continue to connect this Bank of America website?"*
+
+![Bar chart of 103 responses: contact Bank of America, 46 (44.7%); stop connecting and wait, 40 (38.8%); 36 (35%) and 12 (11.7%) for two options whose labels are not shown; four other answers with 1 response each](../../assets/ssl-warnings/fig5-q2-responses.png)
+
+*Figure 5. Responses to the question, "Which steps may you take after reading such a SSL warning?"*
+
+![Bar chart of 103 responses on a scale of 1 to 5: 1, 3 (2.9%); 2, 6 (5.8%); 3, 24 (23.3%); 4, 33 (32%); 5, 37 (35.9%)](../../assets/ssl-warnings/fig6-q3-responses.png)
+
+*Figure 6. Responses to the question, "Let's imagine another situation. If you ignored this warning while paying bills online, how likely is it that a hacker could see your bank account balance?"*
+
+In the short-answer question, some respondents indicated that the new design is more alarming, personal, and understandable. However, it's important to note that other respondents found the new design's direct question too frightening, and said it felt like antivirus spam. Some also suggested that the exclamation-mark image of the old design was more alarming and therefore better. Some respondents also mentioned that they still don't know what to do next when either warning design shows. Table 1 summarizes this feedback.
 
 | | Old SSL warning design | New SSL warning design |
 | --- | --- | --- |
@@ -154,18 +166,6 @@ In the short-answer question, some respondents indicated that the new design is 
 | Image | Exclamation mark is clearer/alarming | N/A |
 
 *Table 1. Respondent feedback on the old and new warning designs*
-
-![Bar chart of 103 responses: bank username and password might be stolen, 87 (84.5%); malware might be installed, 40 (38.8%); hackers might log in to your bank account, 71 (68.9%); bank account configuration might be changed, 71 (68.9%); phone calls from hackers, 45 (43.7%)](../../assets/ssl-warnings/fig4-q1-responses.png)
-
-*Figure 4. Rate of responses to the question, "What might happen if you ignore this SSL warning and continue to connect this Bank of America website?"*
-
-![Bar chart of 103 responses: contact Bank of America, 46 (44.7%); stop connecting and wait, 40 (38.8%); 36 (35%) and 12 (11.7%) for two options whose labels are not shown; four other answers with 1 response each](../../assets/ssl-warnings/fig5-q2-responses.png)
-
-*Figure 5. Rate of responses to the question, "Which steps may you take after reading such an SSL warning?"*
-
-![Bar chart of 103 responses on a scale of 1 to 5: 1, 3 (2.9%); 2, 6 (5.8%); 3, 24 (23.3%); 4, 33 (32%); 5, 37 (35.9%)](../../assets/ssl-warnings/fig6-q3-responses.png)
-
-*Figure 6. Rate of responses to the question, "Let's imagine another situation. If you ignored this warning while paying bills online, how likely is it that a hacker could see your bank account balance?"*
 
 ## Improving the Warning
 
