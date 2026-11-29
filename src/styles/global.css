@@ -118,7 +118,8 @@ p {
 	text-align: center;
 }
 .prose p:has(> img) + p:has(> em:only-child),
-.prose table + p:has(> em:only-child) {
+.prose table + p:has(> em:only-child),
+.prose pre.mermaid + p:has(> em:only-child) {
 	margin-bottom: 2em;
 	text-align: center;
 	font-size: 0.85em;
