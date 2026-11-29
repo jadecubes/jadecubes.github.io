@@ -1,0 +1,195 @@
+---
+import BaseHead from '../components/BaseHead.astro';
+import Footer from '../components/Footer.astro';
+import Header from '../components/Header.astro';
+import { SITE_TITLE } from '../consts';
+
+const jobs = [
+	{
+		title: 'Senior Front-End Engineer',
+		company: 'Shepherdtech Group',
+		dates: 'Apr 2023 – present',
+		summary:
+			'I lead front-end development of the settings modules in an enterprise e-commerce back office used by a pet-food operations team. The project lives in an Nx/pnpm monorepo of 22 apps.',
+		points: [
+			'Own 20 of the platform’s 38 settings modules, covering orders, shipping and returns, payments and logistics, from feasibility through release.',
+			'Planned and led a six-month modernization, sprint by sprint: JavaScript to TypeScript, scattered fetch calls to SWR, and scattered validation to Zod schemas. Each module was upgraded when a new feature touched it, with no big-bang rewrite.',
+			'Set up an AI-assisted workflow of project memory, reusable skills and MCP tool integrations, so that AI agents follow team conventions, draft Vitest unit tests for human review, and speed up code review.',
+			'Redesigned the team’s Datadog dashboards and used them to run a continuous performance loop: watch production data, optimize the code, then improve the dashboards to find the next problem.',
+			'Turned complex product specs into domain models and wrote them up with flow diagrams and worked examples, so the team could understand payment and logistics settings faster.',
+		],
+	},
+	{
+		title: 'Founder and Designer',
+		company: 'Ethos Studio',
+		url: 'https://ethostudio.blogspot.com/',
+		dates: '2016 – present (full-time 2016–2017 and 2020–2023)',
+		summary:
+			'An independent design studio. I do brand identity, UI/UX and graphic design for clients, from concept to final delivery.',
+		points: [],
+	},
+	{
+		title: 'Front-End Engineer',
+		company: 'M2COMM',
+		dates: 'Jul 2017 – Dec 2019',
+		summary:
+			'As the only front-end engineer, I designed and built M2Cloud, a React platform for managing electronic shelf labels. It was deployed at pharmacies in France and at other customers.',
+		points: [
+			'Built device management and operations tools for store administrators across multiple customer sites.',
+			'Built a device diagnostics flow that helps administrators find and locate faulty labels.',
+		],
+	},
+	{
+		title: 'Principal Engineer',
+		company: 'MStar Semiconductor',
+		dates: 'Feb 2010 – Jun 2016',
+		summary:
+			'I built web applications and browser UI for WebKit-based smart TV platforms running on resource-constrained SoCs.',
+		points: [
+			'Optimized web UI responsiveness and system performance on constrained hardware.',
+			'Supported BBC iPlayer certification for the smart TV platform, and handled customer issues from pre-sales through mass production.',
+		],
+	},
+	{
+		title: 'Software Engineer',
+		company: 'IC Plus Corp.',
+		dates: 'Feb 2008 – Feb 2010',
+		summary:
+			'I wrote Windows networking software in C++ for the IP210 serial-to-Ethernet chip, which lets serial (RS-232) devices be reached over TCP/IP.',
+		points: [
+			'Device management: built the PC side of the chip’s two control protocols with socket programming. It finds devices by UDP broadcast with a raw ARP fallback, logs in to and configures them over UDP, and keeps the remote serial port’s settings and signal lines in sync with the PC over TCP.',
+			'Data path: built VCOM, which bridges a local COM port to a remote device over TCP or UDP, so existing serial programs work unchanged. It supports client, server and UDP modes and reconnects automatically.',
+		],
+	},
+];
+
+const skills = [
+	['Front end', 'React, TypeScript, JavaScript, Zustand, SWR, Zod, Vitest, Playwright'],
+	['Analytics', 'GA4, Meta Pixel and TikTok Pixel event tracking'],
+	['Tools', 'Nx, pnpm, Jenkins, Datadog, GitHub, Claude Code, MCP, Swagger, Postman, Figma, Jira'],
+	[
+		'Foundations',
+		'Data structures and algorithms, domain modelling, socket programming (TCP/UDP, raw frames), C/C++',
+	],
+	['Design', 'Brand identity, UI/UX, graphic design'],
+	['Languages', 'Chinese (native), English (professional)'],
+];
+
+const education = [
+	['Columbia University, New York', 'M.S. in Technology Management, 2021'],
+	['National Chiao Tung University, Taiwan', 'Master’s in Information Management, 2007'],
+	['National Central University, Taiwan', 'Bachelor’s in Information Management, 2005'],
+];
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<BaseHead
+			title={`About | ${SITE_TITLE}`}
+			description="Yufang Juan is a senior front-end engineer with a background in embedded systems and the WebKit browser engine."
+		/>
+	</head>
+	<body>
+		<Header />
+		<main class="prose">
+			<h1>Yufang Juan</h1>
+			<p>
+				I’m a senior front-end engineer with more than 15 years in software engineering, including
+				more than 6 years building web platforms with React.
+			</p>
+			<p>
+				I focus on complex back-office platforms: configuration-heavy interfaces, code
+				modernization, and turning complicated specs into clear domain models. My background is in
+				embedded systems and the WebKit browser engine, with hands-on performance work on
+				resource-constrained hardware.
+			</p>
+
+			<h2>Experience</h2>
+			{
+				jobs.map((job) => (
+					<section class="job">
+						<h3>
+							{job.title},{' '}
+							{job.url ? <a href={job.url}>{job.company}</a> : job.company}
+						</h3>
+						<p class="dates">{job.dates}</p>
+						<p>{job.summary}</p>
+						{job.points.length > 0 && (
+							<ul>
+								{job.points.map((point) => (
+									<li>{point}</li>
+								))}
+							</ul>
+						)}
+					</section>
+				))
+			}
+
+			<h2>Skills</h2>
+			<ul>
+				{
+					skills.map(([area, items]) => (
+						<li>
+							<strong>{area}:</strong> {items}
+						</li>
+					))
+				}
+			</ul>
+
+			<h2>Projects</h2>
+			<ul>
+				<li>
+					<a href="https://github.com/jadecubes/analytics">@jadecubes/analytics</a> (TypeScript,
+					published on <a href="https://www.npmjs.com/package/@jadecubes/analytics">npm</a>). A
+					tracking library that loads GA4, Meta Pixel and TikTok Pixel behind one API and sends
+					events to each. Every script loads only once, and events fired just before a page
+					navigation are kept and sent on the next page, so they aren’t lost.
+				</li>
+				<li>
+					<a href="https://github.com/jadecubes/multi-party-state-sync">multi-party-state-sync</a>.
+					A design document with TypeScript reference code on keeping a form, a store and persistent
+					storage in sync across refreshes and browser tabs. It covers nine common failure cases and
+					the hooks that solve them.
+				</li>
+			</ul>
+
+			<h2>Writing</h2>
+			<ul>
+				<li>
+					<a href="/blog/improving-comprehension-of-ssl-warnings/"
+						>Improving Comprehension of SSL Warnings: Direct Question Asking and Analogy</a
+					>
+				</li>
+			</ul>
+
+			<h2>Education</h2>
+			<ul>
+				{
+					education.map(([school, degree]) => (
+						<li>
+							<strong>{school}.</strong> {degree}
+						</li>
+					))
+				}
+			</ul>
+
+			<h2>Elsewhere</h2>
+			<ul>
+				<li><a href="https://github.com/jadecubes">GitHub</a></li>
+			</ul>
+		</main>
+		<Footer />
+	</body>
+</html>
+
+<style>
+	.job h3 {
+		margin-bottom: 0.15em;
+	}
+	.dates {
+		margin-bottom: 0.75em;
+		font-size: 0.85em;
+		color: rgb(var(--gray));
+	}
+</style>

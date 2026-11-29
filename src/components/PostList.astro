@@ -1,0 +1,72 @@
+---
+import { getCollection } from 'astro:content';
+import FormattedDate from './FormattedDate.astro';
+
+interface Props {
+	/** Show only the newest N posts. Omit to show all. */
+	limit?: number;
+}
+
+const { limit } = Astro.props;
+const posts = (await getCollection('blog'))
+	.sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf())
+	.slice(0, limit);
+---
+
+<ul>
+	{
+		posts.map((post) => (
+			<li>
+				<p class="date">
+					<FormattedDate date={post.data.pubDate} />
+				</p>
+				<h2 class="title">
+					<a href={`/blog/${post.id}/`}>{post.data.title}</a>
+				</h2>
+				<p class="description">{post.data.description}</p>
+				<a class="more" href={`/blog/${post.id}/`} aria-label={`Read ${post.data.title}`}>
+					Read the article →
+				</a>
+			</li>
+		))
+	}
+</ul>
+{posts.length === 0 && <p>No posts yet.</p>}
+
+<style>
+	ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	li {
+		padding: 1.5rem 0;
+		border-bottom: 1px solid rgb(var(--gray-light));
+	}
+	li:first-child {
+		padding-top: 0;
+	}
+	.date {
+		margin: 0 0 0.25rem;
+		font-size: 0.85em;
+		color: rgb(var(--gray));
+	}
+	.title {
+		margin: 0 0 0.5rem;
+		font-size: 1.5em;
+		line-height: 1.25;
+	}
+	.title a {
+		color: rgb(var(--black));
+		text-decoration: none;
+	}
+	.title a:hover {
+		color: var(--accent);
+	}
+	.description {
+		margin: 0 0 0.5rem;
+	}
+	.more {
+		font-size: 0.9em;
+	}
+</style>
