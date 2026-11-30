@@ -1,6 +1,6 @@
 ---
-title: 'A Case Study of TLS Man-in-the-Middle Attack'
-description: 'How a browser caught Gogo in-flight Wi-Fi substituting its own certificate for Google, how a team would investigate a malicious case, and what web developers can do about it.'
+title: 'A Case Study of a TLS Man-in-the-Middle Attack'
+description: 'How a browser caught Gogo in-flight Wi-Fi substituting its own certificate for Google''s, how a team would investigate a malicious case, and what web developers can do about it.'
 pubDate: 2025-01-26
 socialImage: '../../assets/tls-mitm/fig1-gogo-certificate.png'
 ---
@@ -25,9 +25,9 @@ Open Wi-Fi carried other risks too: in 2016, a journalist reported that another 
 
 ## How the Browser Caught It
 
-In a typical full handshake, in both TLS 1.2 (used at the time) and today's TLS 1.3, the server sends its certificate after its hello message, and the browser validates it before any application data is exchanged (Nohe, 2019). It checks three things:
+In a typical full handshake, in both TLS 1.2 (used at the time) and today's TLS 1.3, the server sends its certificate after its hello message, and the browser validates it before any application data is exchanged (Nohe, 2019). The browser checks three things:
 
-1. **Chain of trust:** it must chain up to a root certificate authority (CA) the browser trusts.
+1. **Chain of trust:** the certificate must chain up to a root certificate authority (CA) the browser trusts.
 2. **Hostname:** it must match the domain being visited.
 3. **Validity:** it must be unexpired and not revoked.
 
@@ -61,7 +61,7 @@ Gogo admitted the interception, but how would a response team investigate a mali
 
 1. **Contain without stopping service.** Move passengers to a clean network path and preserve the affected systems for analysis.
 2. **Identify who did it.** For an internal machine, use access and login records to find who configured it. Then assess data exposure, user notification, and legal duties.
-3. **Escalate externally if needed.** If traffic went to an outside machine, trace the redirection and involve that organization and, if needed, law enforcement.
+3. **Escalate externally if needed.** If traffic went to an outside machine, trace the redirection and involve the organization that owns it and, if needed, law enforcement.
 
 ## Incident Response and Risk Treatment
 

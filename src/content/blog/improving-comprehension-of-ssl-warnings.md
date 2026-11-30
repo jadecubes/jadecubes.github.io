@@ -8,7 +8,7 @@ socialImage: '../../assets/ssl-warnings/fig2-proposed-design.png'
 
 ## Abstract
 
-Can a direct question and a familiar analogy help people understand a browser certificate warning? I designed a warning for an online banking scenario and surveyed 103 respondents about the risks they recognized and what they would do next. After viewing the prototype, 84.5% identified a potential data risk, while 35% said they would continue if the task were urgent. Some respondents described the headline, "Are you the next victim?", as frightening or reminiscent of antivirus spam. Others wanted a clear next step. Based on that feedback, I removed the question and added guidance. The revised prototype has not yet been evaluated.
+Can a direct question and a familiar analogy help people understand a browser certificate warning? I designed a warning for an online banking scenario and surveyed 103 respondents about the risks they recognized and what they would do next. After viewing the prototype, 84.5% identified a potential data risk, while 35% said they would continue if the task were urgent. Some respondents described the headline, "Are You the Next Victim?", as frightening or reminiscent of antivirus spam. Others wanted a clear next step. Based on that feedback, I removed the question and added guidance. The revised prototype has not yet been evaluated.
 
 ## Introduction
 
@@ -55,7 +55,7 @@ Around Christmas Eve in 2014, my best friend was phished and lost $150,000 in a 
 
 Ideally, a good SSL warning design should increase the user's comprehension of potential danger in cyberspace. I divide this comprehension into the following categories:
 
-- **Threat source.** The extent to which the user realizes that an attacker may be in the middle between the user's computer and the website's server.
+- **Threat source.** The extent to which the user realizes that an attacker may be between the user's computer and the website's server.
 - **Data risk.** The extent to which the user realizes that their personal data is at risk of eavesdropping or tampering.
 - **False positives.** The extent to which the user realizes that the SSL warning might display in the absence of an attack, for example when a certificate has expired or the device's clock is set incorrectly (Acer et al., 2017).
 
@@ -82,7 +82,7 @@ Analogy, another strategy to increase learners' comprehension, is used extensive
 
 ## Designing a New Warning
 
-Based on literature from different fields, I propose a new warning design for web browsers. Figure 2 shows my proposed design. In this section, I describe how I came up with it.
+Based on literature from different fields, I propose a new warning design for web browsers (Figure 2). In this section, I describe how I came up with it.
 
 ![Proposed warning: a red question-mark icon, the headline "Are You the Next Victim?", and text comparing an internet connection to a conversation](../../assets/ssl-warnings/fig2-proposed-design.png)
 
@@ -96,10 +96,10 @@ In graphic design, text is usually left-aligned because a straight left edge is 
 
 *Figure 3. The comparison of left-aligned and center-aligned paragraphs. Source: Ambrose Designs (2014)*
 
-It's reasonable to display text in left-aligned paragraphs. However, I decided to center the question-mark image. There are two reasons for this change.
+However, I decided to center the question-mark image, for two reasons.
 
 - The image is not text, so it is not read as text. I placed it in the middle to give the viewer a clear idea of the issue they are facing.
-- Because asking a question helps the viewer understand, this SSL warning design asks the viewer a direct question. So I show a question-mark image above the title.
+- Because asking a question helps the viewer understand, this SSL warning design asks the viewer a direct question. So I show a question-mark image above the headline.
 
 ### The Question-Mark Image
 
@@ -107,11 +107,11 @@ To prompt users to think more before they move on, and to alert them that they a
 
 ### Question Asking
 
-Specifically, the question is, "Are you the next victim?" This question helps users understand the worst consequence they might face.
+Specifically, the question is, "Are You the Next Victim?" This question is meant to help users understand the worst consequence they might face.
 
 ### The Conversation Analogy
 
-I convert the concept of an internet connection into a conversation between two parties. In a conversation, people can spread hatred or show gratitude — either good or bad things can happen. The same is true of an internet connection.
+I compare an internet connection to a conversation between two parties. In a conversation, people can spread hatred or show gratitude — either good or bad things can happen. The same is true of an internet connection.
 
 ## Verification
 
@@ -156,7 +156,7 @@ With this new design, 84.5% of respondents identified the potential data risk (F
 
 *Figure 6. Responses to the question, "Let's imagine another situation. If you ignored this warning while paying bills online, how likely is it that a hacker could see your bank account balance?"*
 
-In the short-answer question, some respondents indicated that the new design is more alarming, personal, and understandable. However, it's important to note that other respondents found the new design's direct question too frightening, and said it felt like antivirus spam. Some also suggested that the exclamation-mark image of the old design was more alarming and therefore better. Some respondents also mentioned that they still don't know what to do next when either warning design shows. Table 1 summarizes this feedback.
+In the short-answer question, some respondents indicated that the new design is more alarming, personal, and understandable. However, other respondents found the new design's direct question too frightening, and said it felt like antivirus spam. Some also suggested that the exclamation-mark image of the old design was more alarming and therefore better. Some respondents also mentioned that they still don't know what to do next when either warning design shows. Table 1 summarizes this feedback.
 
 | | Old SSL warning design | New SSL warning design |
 | --- | --- | --- |
