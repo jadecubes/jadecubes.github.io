@@ -11,7 +11,16 @@ export default defineConfig({
 		// Leave ```mermaid blocks alone so the client script can render them.
 		syntaxHighlight: { type: 'shiki', excludeLangs: ['mermaid'] },
 	},
-	integrations: [mdx(), sitemap()],
+	integrations: [
+		mdx(),
+		// Lists each page's translations in the sitemap. Keys are the URL prefixes.
+		sitemap({
+			i18n: {
+				defaultLocale: 'en',
+				locales: { en: 'en', 'zh-tw': 'zh-Hant', 'zh-cn': 'zh-Hans' },
+			},
+		}),
+	],
 	fonts: [
 		{
 			provider: fontProviders.local(),

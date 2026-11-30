@@ -1,0 +1,122 @@
+---
+import BaseHead from '../../components/BaseHead.astro';
+import Footer from '../../components/Footer.astro';
+import Header from '../../components/Header.astro';
+import { SITE_TITLE } from '../../consts';
+import { ABOUT } from '../../i18n/about';
+import {
+	LOCALE_INFO,
+	LOCALES,
+	localeFromParam,
+	localeParam,
+	localizePath,
+} from '../../i18n/locales';
+import { getPosts } from '../../i18n/posts';
+
+export function getStaticPaths() {
+	return LOCALES.map((locale) => ({ params: { locale: localeParam(locale) } }));
+}
+
+const locale = localeFromParam(Astro.params.locale);
+const about = ABOUT[locale];
+const posts = await getPosts(locale);
+---
+
+<!doctype html>
+<html lang={LOCALE_INFO[locale].htmlLang}>
+	<head>
+		<BaseHead title={`${about.pageTitle} | ${SITE_TITLE}`} description={about.description} />
+	</head>
+	<body>
+		<Header />
+		<main class="prose">
+			<h1>Yufang Juan</h1>
+			{about.intro.map((paragraph) => <p>{paragraph}</p>)}
+
+			<h2>{about.headings.experience}</h2>
+			{
+				about.jobs.map((job) => (
+					<section class="job">
+						<h3>
+							{job.title}
+							{about.titleSeparator}
+							{job.url ? <a href={job.url}>{job.company}</a> : job.company}
+						</h3>
+						<p class="dates">{job.dates}</p>
+						<p>{job.summary}</p>
+						{job.points.length > 0 && (
+							<ul>
+								{job.points.map((point) => (
+									<li>{point}</li>
+								))}
+							</ul>
+						)}
+					</section>
+				))
+			}
+
+			<h2>{about.headings.skills}</h2>
+			<ul>
+				{
+					about.skills.map(([area, items]) => (
+						<li>
+							<strong>
+								{area}
+								{about.labelSeparator}
+							</strong>{' '}
+							{items}
+						</li>
+					))
+				}
+			</ul>
+
+			<h2>{about.headings.projects}</h2>
+			<ul>
+				{about.projects.map((project) => <li set:html={project} />)}
+			</ul>
+
+			<h2>{about.headings.writing}</h2>
+			<ul>
+				{
+					posts.map(({ post, slug }) => (
+						<li>
+							<a href={localizePath(`/blog/${slug}/`, locale)}>{post.data.title}</a>
+						</li>
+					))
+				}
+			</ul>
+
+			<h2>{about.headings.education}</h2>
+			<ul>
+				{
+					about.education.map(([school, degree]) => (
+						<li>
+							<strong>
+								{school}
+								{locale === 'en' ? '.' : '：'}
+							</strong>{' '}
+							{degree}
+						</li>
+					))
+				}
+			</ul>
+
+			<h2>{about.headings.elsewhere}</h2>
+			<ul>
+				<li><a href="https://github.com/jadecubes">GitHub</a></li>
+			</ul>
+		</main>
+		<Footer />
+	</body>
+</html>
+
+<style>
+	.job h3 {
+		margin-bottom: 0.15em;
+	}
+	.dates {
+		margin-bottom: 0.75em;
+		font-size: 0.85em;
+		color: rgb(var(--gray));
+	}
+</style>

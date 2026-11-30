@@ -1,5 +1,7 @@
 ---
-import { getCollection } from 'astro:content';
+import { getLocale, localizePath } from '../i18n/locales';
+import { getPosts } from '../i18n/posts';
+import { UI } from '../i18n/ui';
 import FormattedDate from './FormattedDate.astro';
 
 interface Props {
@@ -8,9 +10,12 @@ interface Props {
 }
 
 const { limit } = Astro.props;
-const posts = (await getCollection('blog'))
-	.sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf())
-	.slice(0, limit);
+const locale = getLocale(Astro.url.pathname);
+const text = UI[locale];
+const posts = (await getPosts(locale)).slice(0, limit).map(({ post, slug }) => ({
+	data: post.data,
+	href: localizePath(`/blog/${slug}/`, locale),
+}));
 ---
 
 <ul>
@@ -21,17 +26,17 @@ const posts = (await getCollection('blog'))
 					<FormattedDate date={post.data.pubDate} />
 				</p>
 				<h2 class="title">
-					<a href={`/blog/${post.id}/`}>{post.data.title}</a>
+					<a href={post.href}>{post.data.title}</a>
 				</h2>
 				<p class="description">{post.data.description}</p>
-				<a class="more" href={`/blog/${post.id}/`} aria-label={`Read ${post.data.title}`}>
-					Read the article →
+				<a class="more" href={post.href} aria-label={text.readArticleLabel(post.data.title)}>
+					{text.readArticle}
 				</a>
 			</li>
 		))
 	}
 </ul>
-{posts.length === 0 && <p>No posts yet.</p>}
+{posts.length === 0 && <p>{text.noPosts}</p>}
 
 <style>
 	ul {

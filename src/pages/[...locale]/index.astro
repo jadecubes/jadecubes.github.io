@@ -1,0 +1,43 @@
+---
+import BaseHead from '../../components/BaseHead.astro';
+import Footer from '../../components/Footer.astro';
+import Header from '../../components/Header.astro';
+import PostList from '../../components/PostList.astro';
+import { SITE_TITLE } from '../../consts';
+import {
+	LOCALE_INFO,
+	LOCALES,
+	localeFromParam,
+	localeParam,
+	localizePath,
+} from '../../i18n/locales';
+import { UI } from '../../i18n/ui';
+
+export function getStaticPaths() {
+	return LOCALES.map((locale) => ({ params: { locale: localeParam(locale) } }));
+}
+
+const locale = localeFromParam(Astro.params.locale);
+const text = UI[locale];
+---
+
+<!doctype html>
+<html lang={LOCALE_INFO[locale].htmlLang}>
+	<head>
+		<BaseHead title={SITE_TITLE} description={text.siteDescription} />
+	</head>
+	<body>
+		<Header />
+		<main>
+			<h1>{text.homeGreeting}</h1>
+			<p>
+				{text.homeIntro}
+				<a href={localizePath('/about/', locale)}>{text.homeMoreAboutMe}</a>{locale === 'en' ? '.' : '。'}
+			</p>
+			<h2>{text.latestPosts}</h2>
+			<PostList limit={5} />
+			<p><a href={localizePath('/blog/', locale)}>{text.allPosts}</a></p>
+		</main>
+		<Footer />
+	</body>
+</html>

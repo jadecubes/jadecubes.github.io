@@ -6,16 +6,30 @@ import type { ImageMetadata } from 'astro';
 import FallbackImage from '../assets/blog-placeholder-1.jpg';
 import { SITE_TITLE } from '../consts';
 import { Font } from 'astro:assets';
+import {
+	DEFAULT_LOCALE,
+	getLocale,
+	LOCALE_INFO,
+	LOCALES,
+	type Locale,
+	localizePath,
+	stripLocale,
+} from '../i18n/locales';
 
 interface Props {
 	title: string;
 	description: string;
 	image?: ImageMetadata;
+	/** Locales this page exists in. Defaults to all of them. */
+	availableLocales?: readonly Locale[];
 }
 
 const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 
-const { title, description, image = FallbackImage } = Astro.props;
+const { title, description, image = FallbackImage, availableLocales = LOCALES } = Astro.props;
+const locale = getLocale(Astro.url.pathname);
+const basePath = stripLocale(Astro.url.pathname);
+const alternateURL = (alternate: Locale) => new URL(localizePath(basePath, alternate), Astro.site);
 ---
 
 <!-- Global Metadata -->
@@ -28,7 +42,7 @@ const { title, description, image = FallbackImage } = Astro.props;
 	rel="alternate"
 	type="application/rss+xml"
 	title={SITE_TITLE}
-	href={new URL('rss.xml', Astro.site)}
+	href={new URL(localizePath('/rss.xml', locale), Astro.site)}
 />
 <meta name="generator" content={Astro.generator} />
 
@@ -42,12 +56,25 @@ const { title, description, image = FallbackImage } = Astro.props;
 <!-- Canonical URL -->
 <link rel="canonical" href={canonicalURL} />
 
+<!-- The same page in the other languages -->
+{
+	availableLocales.map((alternate) => (
+		<link rel="alternate" hreflang={LOCALE_INFO[alternate].htmlLang} href={alternateURL(alternate)} />
+	))
+}
+{
+	availableLocales.includes(DEFAULT_LOCALE) && (
+		<link rel="alternate" hreflang="x-default" href={alternateURL(DEFAULT_LOCALE)} />
+	)
+}
+
 <!-- Primary Meta Tags -->
 <title>{title}</title>
 <meta name="description" content={description} />
 
 <!-- Open Graph / Facebook -->
 <meta property="og:type" content="website" />
+<meta property="og:locale" content={LOCALE_INFO[locale].ogLocale} />
 <meta property="og:url" content={Astro.url} />
 <meta property="og:title" content={title} />
 <meta property="og:description" content={description} />

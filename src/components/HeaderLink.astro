@@ -1,12 +1,13 @@
 ---
 import type { HTMLAttributes } from 'astro/types';
+import { stripLocale } from '../i18n/locales';
 
 type Props = HTMLAttributes<'a'>;
 
 const { href, class: className, ...props } = Astro.props;
-const pathname = Astro.url.pathname.replace(import.meta.env.BASE_URL, '');
-const subpath = pathname.match(/[^\/]+/g);
-const isActive = href === pathname || href === '/' + (subpath?.[0] || '');
+// Compare without the locale prefix, so `/zh-tw/blog/` marks the Blog link active.
+const section = (path: string) => stripLocale(path).match(/[^\/]+/g)?.[0] ?? '';
+const isActive = section(String(href)) === section(Astro.url.pathname);
 ---
 
 <a href={href} class:list={[className, { active: isActive }]} {...props}>

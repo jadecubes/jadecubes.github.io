@@ -30,6 +30,15 @@
 	--gray-light: 227, 230, 236;
 	--box-shadow: 0 1px 2px rgba(15, 18, 25, 6%), 0 8px 24px rgba(15, 18, 25, 8%);
 }
+/* Atkinson has no Chinese glyphs; name the system Chinese fonts so each script gets the right one. */
+:root:lang(zh-Hant) body {
+	font-family:
+		var(--font-atkinson), 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+}
+:root:lang(zh-Hans) body {
+	font-family:
+		var(--font-atkinson), 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+}
 body {
 	font-family: var(--font-atkinson);
 	margin: 0;

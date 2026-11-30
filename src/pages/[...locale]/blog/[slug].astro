@@ -1,0 +1,28 @@
+---
+import { type CollectionEntry, getCollection, render } from 'astro:content';
+import { type Locale, localeParam, splitPostId } from '../../../i18n/locales';
+import BlogPost from '../../../layouts/BlogPost.astro';
+
+export async function getStaticPaths() {
+	const posts = (await getCollection('blog')).map((post) => ({ post, ...splitPostId(post.id) }));
+	return posts.map(({ post, locale, slug }) => ({
+		params: { locale: localeParam(locale), slug },
+		props: {
+			post,
+			// The languages this post has been translated into, for the switcher and hreflang.
+			availableLocales: posts.filter((other) => other.slug === slug).map((other) => other.locale),
+		},
+	}));
+}
+interface Props {
+	post: CollectionEntry<'blog'>;
+	availableLocales: Locale[];
+}
+
+const { post, availableLocales } = Astro.props;
+const { Content } = await render(post);
+---
+
+<BlogPost {...post.data} availableLocales={availableLocales}>
+	<Content />
+</BlogPost>

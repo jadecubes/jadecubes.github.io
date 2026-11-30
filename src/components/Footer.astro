@@ -1,9 +1,13 @@
 ---
+import { getLocale } from '../i18n/locales';
+import { UI } from '../i18n/ui';
+
 const today = new Date();
+const text = UI[getLocale(Astro.url.pathname)];
 ---
 
 <footer>
-	&copy; {today.getFullYear()} Yufang. All rights reserved.
+	&copy; {today.getFullYear()} Yufang. {text.footerRights}
 </footer>
 <style>
 	footer {

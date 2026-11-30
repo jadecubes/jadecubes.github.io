@@ -1,20 +1,75 @@
 ---
 import { SITE_TITLE } from '../consts';
+import {
+	getLocale,
+	LOCALE_INFO,
+	LOCALES,
+	type Locale,
+	localizePath,
+	stripLocale,
+} from '../i18n/locales';
+import { UI } from '../i18n/ui';
 import HeaderLink from './HeaderLink.astro';
+
+interface Props {
+	/** Locales this page exists in. Defaults to all of them. */
+	availableLocales?: readonly Locale[];
+}
+
+const { availableLocales = LOCALES } = Astro.props;
+const locale = getLocale(Astro.url.pathname);
+const text = UI[locale];
+const basePath = stripLocale(Astro.url.pathname);
+// A page with no translation sends the reader to that language's post list instead.
+const switchHref = (target: Locale) =>
+	localizePath(availableLocales.includes(target) ? basePath : '/blog/', target);
 ---
 
 <header>
 	<nav>
 		<p class="site-title">
-			<a href="/">{SITE_TITLE}</a>
+			<a href={localizePath('/', locale)}>{SITE_TITLE}</a>
 		</p>
 		<div class="internal-links">
-			<HeaderLink href="/">Home</HeaderLink>
-			<HeaderLink href="/blog">Blog</HeaderLink>
-			<HeaderLink href="/about">About</HeaderLink>
+			<HeaderLink href={localizePath('/', locale)}>{text.navHome}</HeaderLink>
+			<HeaderLink href={localizePath('/blog/', locale)}>{text.navBlog}</HeaderLink>
+			<HeaderLink href={localizePath('/about/', locale)}>{text.navAbout}</HeaderLink>
 		</div>
 		<div class="social-links">
-			<button type="button" id="theme-toggle" aria-label="Switch between dark and light theme">
+			<details class="language-switcher">
+				<summary aria-label={`${text.language}: ${LOCALE_INFO[locale].label}`}>
+					<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8">
+						<circle cx="12" cy="12" r="9"></circle>
+						<path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"></path>
+					</svg>
+					<span>{LOCALE_INFO[locale].label}</span>
+					<svg class="chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+						<path d="M2.5 4.5 6 8l3.5-3.5"></path>
+					</svg>
+				</summary>
+				<ul>
+					{
+						LOCALES.map((option) => (
+							<li>
+								{option === locale ? (
+									<span class="current" aria-current="true">
+										{LOCALE_INFO[option].label}
+									</span>
+								) : (
+									<a
+										href={switchHref(option)}
+										lang={LOCALE_INFO[option].htmlLang}
+										hreflang={LOCALE_INFO[option].htmlLang}
+									>
+										{LOCALE_INFO[option].label}
+									</a>
+								)}
+							</li>
+						))
+					}
+				</ul>
+			</details>
+			<button type="button" id="theme-toggle" aria-label={text.themeToggle}>
 				<svg class="icon-sun" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
 					<circle cx="12" cy="12" r="4.5" fill="currentColor"></circle>
 					<g stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -45,6 +100,18 @@ import HeaderLink from './HeaderLink.astro';
 		localStorage.setItem('theme', next);
 		// Diagrams are drawn with theme colors, so they listen for this to redraw.
 		document.dispatchEvent(new CustomEvent('themechange', { detail: next }));
+	});
+
+	// Close the language list on a click outside it or on Escape, like a native menu.
+	const switcher = document.querySelector<HTMLDetailsElement>('.language-switcher');
+	document.addEventListener('click', (event) => {
+		if (switcher?.open && !switcher.contains(event.target as Node)) switcher.open = false;
+	});
+	document.addEventListener('keydown', (event) => {
+		if (event.key === 'Escape' && switcher?.open) {
+			switcher.open = false;
+			switcher.querySelector('summary')?.focus();
+		}
 	});
 </script>
 <style>
@@ -84,6 +151,66 @@ import HeaderLink from './HeaderLink.astro';
 	.social-links a {
 		display: flex;
 		align-items: center;
+	}
+	.language-switcher {
+		position: relative;
+		font-size: 0.9em;
+	}
+	.language-switcher summary {
+		display: flex;
+		align-items: center;
+		gap: 0.4em;
+		padding: 0.5em;
+		border-radius: 8px;
+		color: rgb(var(--black));
+		cursor: pointer;
+		list-style: none;
+		white-space: nowrap;
+	}
+	.language-switcher summary::-webkit-details-marker {
+		display: none;
+	}
+	.language-switcher summary:hover,
+	.language-switcher[open] summary {
+		background: rgb(var(--gray-light));
+	}
+	.language-switcher[open] .chevron {
+		transform: rotate(180deg);
+	}
+	.language-switcher ul {
+		position: absolute;
+		top: calc(100% + 0.25em);
+		right: 0;
+		z-index: 10;
+		min-width: 100%;
+		margin: 0;
+		padding: 0.25em;
+		list-style: none;
+		background: var(--surface);
+		border: 1px solid rgb(var(--gray-light));
+		border-radius: 8px;
+		box-shadow: var(--box-shadow);
+	}
+	/* Beats `nav a` and the small-screen rule that hides the GitHub link. */
+	.social-links .language-switcher a,
+	.language-switcher .current {
+		display: block;
+		padding: 0.4em 0.75em 0.4em 1.75em;
+		border: 0;
+		border-radius: 6px;
+		white-space: nowrap;
+	}
+	.social-links .language-switcher a:hover {
+		background: rgb(var(--gray-light));
+	}
+	.language-switcher .current {
+		position: relative;
+		font-weight: 700;
+	}
+	.language-switcher .current::before {
+		content: '✓';
+		position: absolute;
+		left: 0.5em;
 	}
 	#theme-toggle {
 		display: flex;
