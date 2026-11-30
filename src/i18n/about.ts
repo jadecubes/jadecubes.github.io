@@ -40,9 +40,9 @@ const STATE_SYNC =
 const en: AboutContent = {
 	pageTitle: 'About',
 	description:
-		'Yufang Juan is a senior front-end engineer with a background in embedded systems and the WebKit browser engine.',
+		'Yufang Juan is a senior software application developer with a background in embedded systems and the WebKit browser engine.',
 	intro: [
-		'I’m a senior front-end engineer with more than 15 years in software engineering, including more than 6 years building web platforms with React.',
+		'I’m a senior software application developer with more than 15 years in software engineering, including more than 6 years building web platforms with React.',
 		'I focus on complex back-office platforms: configuration-heavy interfaces, code modernization, and turning complicated specs into clear domain models. My background is in embedded systems and the WebKit browser engine, with hands-on performance work on resource-constrained hardware.',
 	],
 	headings: {
@@ -137,9 +137,9 @@ const en: AboutContent = {
 
 const zhTw: AboutContent = {
 	pageTitle: '關於',
-	description: 'Yufang Juan 是資深前端工程師，有嵌入式系統與 WebKit 瀏覽器引擎背景。',
+	description: 'Yufang Juan 是資深應用軟體開發工程師，有嵌入式系統與 WebKit 瀏覽器引擎背景。',
 	intro: [
-		'我是資深前端工程師，有 15 年以上的軟體工程經驗，其中 6 年以上用 React 開發網頁平台。',
+		'我是資深應用軟體開發工程師，有 15 年以上的軟體工程經驗，其中 6 年以上用 React 開發網頁平台。',
 		'我專注於複雜的後台系統：設定項目繁多的介面、程式碼現代化，以及把複雜的規格整理成清楚的領域模型。我的背景是嵌入式系統與 WebKit 瀏覽器引擎，在資源有限的硬體上實際調校過效能。',
 	],
 	headings: {
@@ -229,9 +229,9 @@ const zhTw: AboutContent = {
 
 const zhCn: AboutContent = {
 	pageTitle: '关于',
-	description: 'Yufang Juan 是资深前端工程师，有嵌入式系统与 WebKit 浏览器引擎背景。',
+	description: 'Yufang Juan 是资深应用软件开发工程师，有嵌入式系统与 WebKit 浏览器引擎背景。',
 	intro: [
-		'我是资深前端工程师，有 15 年以上的软件工程经验，其中 6 年以上用 React 开发 Web 平台。',
+		'我是资深应用软件开发工程师，有 15 年以上的软件工程经验，其中 6 年以上用 React 开发 Web 平台。',
 		'我专注于复杂的后台系统：配置项繁多的界面、代码现代化，以及把复杂的需求整理成清晰的领域模型。我的背景是嵌入式系统与 WebKit 浏览器引擎，在资源受限的硬件上实际做过性能调优。',
 	],
 	headings: {
