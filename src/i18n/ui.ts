@@ -30,7 +30,7 @@ export const UI: Record<Locale, UiText> = {
 		language: 'Language',
 		homeGreeting: 'Hi, I’m Yufang.',
 		homeIntro:
-			'I’m a senior software application developer with a background in embedded systems. Here I write up things I built, measured or had to debug.',
+			'I’m a senior software application developer with a background in embedded systems. Here I write up things I built or measured, and what I learned from debugging.',
 		homeMoreAboutMe: 'More about me',
 		latestPosts: 'Latest posts',
 		allPosts: 'All posts →',
@@ -50,7 +50,7 @@ export const UI: Record<Locale, UiText> = {
 		language: '語言',
 		homeGreeting: '嗨，我是 Yufang。',
 		homeIntro:
-			'我是資深應用軟體開發工程師，有嵌入式系統背景。這裡記錄我做過、量測過，或不得不 debug 的東西。',
+			'我是資深應用軟體開發工程師，有嵌入式系統背景。這裡記錄我做過、量測過的東西，以及從除錯中學到的事。',
 		homeMoreAboutMe: '進一步認識我',
 		latestPosts: '最新文章',
 		allPosts: '所有文章 →',
@@ -70,7 +70,7 @@ export const UI: Record<Locale, UiText> = {
 		language: '语言',
 		homeGreeting: '嗨，我是 Yufang。',
 		homeIntro:
-			'我是资深应用软件开发工程师，有嵌入式系统背景。这里记录我做过、测量过，或不得不 debug 的东西。',
+			'我是资深应用软件开发工程师，有嵌入式系统背景。这里记录我做过、测量过的东西，以及从调试中学到的东西。',
 		homeMoreAboutMe: '进一步了解我',
 		latestPosts: '最新文章',
 		allPosts: '所有文章 →',
