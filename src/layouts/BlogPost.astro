@@ -5,12 +5,13 @@ import BaseHead from '../components/BaseHead.astro';
 import Footer from '../components/Footer.astro';
 import FormattedDate from '../components/FormattedDate.astro';
 import Header from '../components/Header.astro';
+import SeriesNav from '../components/SeriesNav.astro';
 import { getLocale, LOCALE_INFO, type Locale } from '../i18n/locales';
 import { UI } from '../i18n/ui';
 
 type Props = CollectionEntry<'blog'>['data'] & { availableLocales: Locale[] };
 
-const { title, description, pubDate, updatedDate, heroImage, socialImage, availableLocales } =
+const { title, description, pubDate, updatedDate, heroImage, socialImage, series, availableLocales } =
 	Astro.props;
 const locale = getLocale(Astro.url.pathname);
 ---
@@ -92,7 +93,9 @@ const locale = getLocale(Astro.url.pathname);
 						<h1>{title}</h1>
 						<hr />
 					</div>
+					{series && <SeriesNav series={series} place="top" />}
 					<slot />
+					{series && <SeriesNav series={series} place="bottom" />}
 				</div>
 			</article>
 		</main>

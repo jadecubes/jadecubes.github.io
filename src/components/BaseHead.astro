@@ -46,8 +46,10 @@ const alternateURL = (alternate: Locale) => new URL(localizePath(basePath, alter
 />
 <meta name="generator" content={Astro.generator} />
 
-<!-- Apply the saved theme before first paint so the page never flashes the wrong colors. -->
+<!-- Apply the saved theme before first paint so the page never flashes the wrong colors.
+     The js class lets styles hide controls that cannot work without JavaScript. -->
 <script is:inline>
+	document.documentElement.classList.add('js');
 	document.documentElement.dataset.theme = localStorage.getItem('theme') === 'light' ? 'light' : 'dark';
 </script>
 

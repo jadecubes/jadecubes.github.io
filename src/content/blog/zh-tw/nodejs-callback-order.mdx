@@ -1,0 +1,36 @@
+---
+title: 'Node.js 的 callback 執行順序'
+description: 'process.nextTick()、promise、setImmediate() 和 setTimeout(…, 0) 誰先執行？一步步執行一段四種都用到的程式，再看 200 次執行的結果。'
+pubDate: 2026-12-01
+series:
+  title: 'Node.js 如何執行你的程式'
+  part: 4
+---
+
+import EventLoop from '../../../components/node/EventLoop.astro';
+
+用到的名詞在第一篇的[先備知識](/zh-tw/blog/nodejs-where-a-call-waits/#先備知識)說明，事件迴圈各階段的順序在[上一篇](/zh-tw/blog/nodejs-event-loop-phases/)。文中的數字是在我的筆電上用 macOS 版 Node.js 24.19 測得的；圖一步步重播的是測得的執行順序，並不是在你的瀏覽器裡執行 Node.js。
+
+## 四種「稍後再執行」
+
+JavaScript 程式有四種方法要求「稍後再執行」一個 callback。差別在於多快執行，以及在它之前能先執行什麼。依執行順序排列：
+
+1. `process.nextTick()`：**目前的程式一結束就執行**，比其他一切都早，連已完成的 I/O 也要等它。它是 Node.js 獨有的，比 promise 更早出現。函式可以先返回，又在事件迴圈繼續之前做事，例如等呼叫者掛好監聽器（listener）再發出事件。
+2. `.then()` 和 `await`：**nextTick 佇列清空之後執行**。這是標準 JavaScript，瀏覽器裡也一樣。每個 `await` 都這樣接著往下跑，所以每個 `async` 函式都會用到。
+3. `setImmediate()`：**在 check 階段執行，也就是事件迴圈處理完已完成的 I/O 之後**。它讓 I/O 先走：用它把長時間的工作切成小段，伺服器在中間還能回應請求。
+4. `setTimeout(…, 0)`：**在 timers 階段執行，至少 1 ms 後**。瀏覽器裡也有它，用來延遲一段時間再執行，延遲只是最短時間。
+
+名稱容易誤導：`nextTick` 比 `setImmediate` 先執行，[Node.js 官方指南](https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick)也承認兩個名稱應該對調。實務上，`await` 會自動用到 promise callback；要把工作延後，就用指南推薦的 `setImmediate()`。
+
+<EventLoop locale="zh-tw" />
+
+我把這段程式執行了 200 次，每一次都印出 `callback`、`nextTick`、`promise`、`immediate`、`timeout`。
+
+把同樣幾行從 `readFile()` 的 callback 移到主程式裡，順序就不再固定。200 次執行中，`immediate` 有 164 次在 `timeout` 之前、36 次在之後。延遲 0 [會被當成 1 ms](https://nodejs.org/api/timers.html)，而事件迴圈開始第一輪時，這 1 ms 過了沒有，取決於啟動花了多久。在 I/O callback 裡，事件迴圈已經過了 timers 階段，所以一定先到 check 階段。`nextTick` 和 `promise` 兩行則每次都在同樣的位置。
+
+以上是 CommonJS 程式的結果。在 ES 模組（ES module，即 `.mjs` 檔，或套件設了 `"type": "module"`）裡，主程式本身就是在一個微任務裡執行的，微任務佇列會先清空，才輪到 nextTick 佇列，所以在主程式裡，`promise` 會比 `nextTick` 先印出。在 `readFile()` 的 callback 裡，順序則和上面一樣。
+
+## 重點
+
+- 每個 callback 結束後，先跑 nextTick 佇列，再跑 promise，然後才輪到下一個 callback。
+- 不要依賴主程式裡 `setTimeout(…, 0)` 和 `setImmediate()` 的先後。

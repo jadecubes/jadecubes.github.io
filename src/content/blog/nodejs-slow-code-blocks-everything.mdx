@@ -1,0 +1,37 @@
+---
+title: 'How One Slow Loop Stops Node.js'
+description: 'All your callbacks run on one thread. Add a 600 ms loop and see what happens to a timer that should fire every 100 ms.'
+pubDate: 2026-12-01
+series:
+  title: 'How Node.js Runs Your Code'
+  part: 5
+---
+
+import Blocking from '../../components/node/Blocking.astro';
+
+The terms are explained in part 1's [prerequisite knowledge](/blog/nodejs-where-a-call-waits/#prerequisite-knowledge). The numbers come from my laptop with Node.js 24.19 on macOS; the diagram replays those measurements and does not run Node.js in your browser.
+
+## While the Main Thread Is Busy
+
+All your callbacks run on one thread, so while your code is busy, nothing else runs: no timers, and no callbacks for other requests. The program below prints a line every 100 ms. Tick the box below it to add a loop that keeps the main thread busy for 600 ms, and compare the two runs.
+
+```js
+const start = Date.now();
+const timer = setInterval(() => console.log(`tick at ${Date.now() - start} ms`), 100);
+
+// Ticking the box adds this loop:
+setTimeout(() => {
+  const loopStart = Date.now();
+  while (Date.now() - loopStart < 600) {} // keep the main thread busy for 600 ms
+}, 250);
+
+setTimeout(() => clearInterval(timer), 1300);
+```
+
+<Blocking locale="en" />
+
+A server behaves the same way: while one request's callback computes something for 600 ms, every other request waits up to 600 ms. The usual fixes are to move CPU-heavy work to a worker thread with `worker_threads`, or to split it into small pieces so the event loop can run between them. The Node.js guide [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) covers both.
+
+## Key Points
+
+- Slow JavaScript blocks everything, including timers and other requests. Move it to a worker thread, or split it into small pieces.

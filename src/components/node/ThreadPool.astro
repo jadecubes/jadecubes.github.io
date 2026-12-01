@@ -1,0 +1,280 @@
+---
+import './diagram.css';
+import type { Locale } from '../../i18n/locales';
+import { NODE_DIAGRAM_TEXT } from './strings';
+
+interface Props {
+	locale: Locale;
+}
+
+const { locale } = Astro.props;
+const { common, threadPool: text } = NODE_DIAGRAM_TEXT[locale];
+
+const JOBS = 6;
+/** How long one crypto.pbkdf2() job took, measured for each pool size; the article gives the runs. */
+const JOB_MS: Record<number, number> = { 1: 65, 2: 74, 4: 70, 6: 100 };
+const POOL_SIZES = [1, 2, 4, 6];
+const DEFAULT_SIZE = 4;
+const summaries = Object.fromEntries(
+	POOL_SIZES.map((size) => [size, text.summary(size, Math.max(0, JOBS - size), Math.ceil(JOBS / size) * JOB_MS[size])]),
+);
+const labels = { clock: text.clock, thread: text.thread, job: text.job, idle: text.idle, empty: common.empty, ready: text.ready };
+---
+
+<figure
+	class="nd-figure"
+	data-nd="threadpool"
+	data-config={JSON.stringify({ jobs: JOBS, jobMs: JOB_MS, size: DEFAULT_SIZE, summaries, labels })}
+>
+	<figcaption>{text.label}</figcaption>
+	<noscript><p class="nd-status">{common.noScript}</p></noscript>
+	<div class="nd-controls" role="group" aria-label={text.poolSize}>
+		<span class="nd-group-label">{text.poolSize}</span>
+		{
+			POOL_SIZES.map((size) => (
+				<button type="button" class="nd-btn" data-size={size} aria-pressed={size === DEFAULT_SIZE ? 'true' : 'false'}>
+					{size}
+				</button>
+			))
+		}
+	</div>
+	<!-- The buttons sit above everything whose height changes, so they stay under the reader's finger. -->
+	<div class="nd-controls">
+		<button type="button" class="nd-btn nd-primary" data-run>{text.run}</button>
+		<span class="nd-spacer"></span>
+		<button type="button" class="nd-btn" data-reset>{common.reset}</button>
+	</div>
+
+	<div class="tp-board">
+		<div class="tp-row">
+			<div class="nd-group-label">{text.waiting}</div>
+			<div class="tp-items" data-waiting></div>
+		</div>
+		<div class="tp-row">
+			<div class="nd-group-label">{text.threads}</div>
+			<div class="tp-lanes" data-lanes></div>
+		</div>
+		<div class="tp-row">
+			<div class="nd-group-label">{text.done}</div>
+			<div class="tp-items" data-done></div>
+		</div>
+	</div>
+
+	<div class="nd-status">
+		<div data-clock></div>
+		<!-- Only the summary is announced; the clock changes every frame. Invisible copies of every summary
+		     keep its space, so the article below does not jump when it appears. -->
+		<div class="nd-step-texts">
+			<div data-summary aria-live="polite"></div>
+			{POOL_SIZES.map((size) => <span aria-hidden="true">{summaries[size]}</span>)}
+		</div>
+	</div>
+</figure>
+
+<style>
+	.tp-board {
+		display: grid;
+		gap: 0.6em;
+		margin-top: 0.75em;
+	}
+	.tp-row {
+		display: grid;
+		grid-template-columns: 6em minmax(0, 1fr);
+		align-items: start;
+		gap: 0.75em;
+	}
+	/* Finished jobs step back, so the eye stays on the queue and the threads. */
+	[data-done] :global(.nd-chip) {
+		border: 1px solid rgb(var(--gray));
+		background: transparent;
+		color: rgb(var(--gray-dark));
+		font-weight: 400;
+	}
+	/* Chips keep their own height and sit at the top when a row is taller than its contents. */
+	.tp-items {
+		display: flex;
+		align-items: flex-start;
+		align-content: flex-start;
+		flex-wrap: wrap;
+		gap: 0.3em;
+		min-height: 1.6em;
+	}
+	.tp-lanes {
+		display: grid;
+		gap: 0.3em;
+	}
+	/* Lanes are built by the script, so they need :global to receive these styles. */
+	.tp-lanes :global(.tp-lane) {
+		display: grid;
+		grid-template-columns: 5.5em minmax(0, 1fr);
+		align-items: center;
+		gap: 0.5em;
+	}
+	.tp-lanes :global(.tp-lane-name) {
+		color: rgb(var(--gray));
+		font-size: 0.9em;
+	}
+	.tp-lanes :global(.tp-track) {
+		position: relative;
+		height: 1.8em;
+		overflow: hidden;
+		border: 1px solid rgb(var(--gray-light));
+		border-radius: 6px;
+		background: var(--bg);
+	}
+	.tp-lanes :global(.tp-fill) {
+		position: absolute;
+		inset: 0 auto 0 0;
+		width: 0;
+		background: var(--nd-pool);
+	}
+	/* An idle thread reads as quiet gray; a running job's name is dark on the bright bar. */
+	.tp-lanes :global(.tp-track-label) {
+		position: relative;
+		color: rgb(var(--gray));
+		padding-left: 0.5em;
+		line-height: 1.8em;
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: 0.85em;
+	}
+	/* The running job's name has its own orange backing, so it reads before the fill has grown under it. */
+	.tp-lanes :global(.is-running .tp-track-label) {
+		margin-left: 0.25em;
+		padding: 0 0.4em;
+		border-radius: 4px;
+		background: var(--nd-pool);
+		color: var(--nd-ink);
+		font-weight: 700;
+	}
+	@media (max-width: 520px) {
+		/* Room for two rows of jobs, so the lanes and the article below do not jump when a row wraps. */
+		.tp-items {
+			min-height: calc(2 * 1.6em + 0.3em);
+		}
+		.tp-row {
+			grid-template-columns: 1fr;
+			gap: 0.2em;
+		}
+	}
+</style>
+
+<script>
+	import { fill, prefersReducedMotion, setChips } from './diagram';
+
+	interface Config {
+		jobs: number;
+		jobMs: Record<string, number>;
+		size: number;
+		summaries: Record<string, string>;
+		labels: { clock: string; thread: string; job: string; idle: string; empty: string; ready: string };
+	}
+
+	/** Real milliseconds per simulated millisecond, so one 70 ms job takes about a second to watch. */
+	const SLOW_DOWN = 14;
+	/** With reduced motion, the board jumps from round to round at this pace instead of animating. */
+	const ROUND_PAUSE_MS = 1500;
+
+	for (const root of document.querySelectorAll<HTMLElement>('[data-nd="threadpool"]')) {
+		const config = JSON.parse(root.dataset.config!) as Config;
+		const { labels } = config;
+		const sizeButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-size]')];
+		const waiting = root.querySelector<HTMLElement>('[data-waiting]')!;
+		const lanes = root.querySelector<HTMLElement>('[data-lanes]')!;
+		const done = root.querySelector<HTMLElement>('[data-done]')!;
+		const clock = root.querySelector<HTMLElement>('[data-clock]')!;
+		const summary = root.querySelector<HTMLElement>('[data-summary]')!;
+		const run = root.querySelector<HTMLButtonElement>('[data-run]')!;
+		const reset = root.querySelector<HTMLButtonElement>('[data-reset]')!;
+
+		let size = config.size;
+		let ran = false;
+		let frame: number | undefined;
+		let pause: number | undefined;
+
+		// Every job in a run takes the same time, so job j runs on thread j % size from round floor(j / size).
+		const jobMs = () => config.jobMs[size];
+		const jobs = () =>
+			Array.from({ length: config.jobs }, (_, j) => {
+				const start = Math.floor(j / size) * jobMs();
+				return { name: fill(labels.job, { n: j + 1 }), thread: j % size, start, end: start + jobMs() };
+			});
+		const total = () => Math.ceil(config.jobs / size) * jobMs();
+
+		const buildLanes = () => {
+			lanes.replaceChildren(
+				...Array.from({ length: size }, (_, n) => {
+					const lane = document.createElement('div');
+					lane.className = 'tp-lane';
+					lane.innerHTML =
+						'<span class="tp-lane-name"></span><div class="tp-track"><div class="tp-fill"></div><span class="tp-track-label"></span></div>';
+					lane.querySelector('.tp-lane-name')!.textContent = fill(labels.thread, { n: n + 1 });
+					return lane;
+				}),
+			);
+		};
+
+		/** Draw the board as it is at simulated time t. Before Run, nothing has been queued yet. */
+		const draw = (t: number) => {
+			const all = jobs();
+			setChips(waiting, all.filter((job) => ran && job.start > t).map((job) => job.name), labels.empty);
+			[...lanes.children].forEach((lane, n) => {
+				const running = ran ? all.find((job) => job.thread === n && job.start <= t && t < job.end) : undefined;
+				lane.querySelector<HTMLElement>('.tp-fill')!.style.width = running ? `${((t - running.start) / jobMs()) * 100}%` : '0';
+				lane.classList.toggle('is-running', running !== undefined);
+				lane.querySelector<HTMLElement>('.tp-track-label')!.textContent = running ? running.name : labels.idle;
+			});
+			setChips(done, all.filter((job) => ran && job.end <= t).map((job) => job.name), labels.empty);
+			clock.textContent = fill(labels.clock, { ms: Math.round(t) });
+			// Before a run, say what to do; during it, the board speaks; at the end, sum it up.
+			summary.textContent = !ran ? labels.ready : t >= total() ? config.summaries[size] : '';
+			reset.disabled = !ran;
+		};
+
+		const stop = () => {
+			if (frame !== undefined) cancelAnimationFrame(frame);
+			window.clearTimeout(pause);
+			frame = pause = undefined;
+		};
+
+		const resetBoard = () => {
+			// Start over disables itself; hand keyboard focus to Run rather than dropping it to the page.
+			const hadFocus = document.activeElement === reset;
+			stop();
+			ran = false;
+			buildLanes();
+			draw(0);
+			if (hadFocus) run.focus();
+		};
+
+		run.addEventListener('click', () => {
+			stop();
+			ran = true;
+			if (prefersReducedMotion()) {
+				// Show the middle of each round, so the queue and the busy threads are seen, then the end.
+				const moments = [...Array.from({ length: total() / jobMs() }, (_, round) => (round + 0.5) * jobMs()), total()];
+				const show = () => {
+					draw(moments.shift()!);
+					if (moments.length > 0) pause = window.setTimeout(show, ROUND_PAUSE_MS);
+				};
+				return show();
+			}
+			const began = performance.now();
+			const tick = (now: number) => {
+				const t = Math.min((now - began) / SLOW_DOWN, total());
+				draw(t);
+				frame = t < total() ? requestAnimationFrame(tick) : undefined;
+			};
+			frame = requestAnimationFrame(tick);
+		});
+		reset.addEventListener('click', resetBoard);
+		for (const button of sizeButtons) {
+			button.addEventListener('click', () => {
+				size = Number(button.dataset.size);
+				for (const other of sizeButtons) other.setAttribute('aria-pressed', String(other === button));
+				resetBoard();
+			});
+		}
+
+		resetBoard();
+	}
+</script>

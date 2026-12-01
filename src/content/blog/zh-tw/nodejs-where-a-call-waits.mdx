@@ -1,0 +1,84 @@
+---
+title: 'Node.js 的一次呼叫在哪裡等待'
+description: '呼叫 fs.readFile() 或 http.get() 時，等待發生在哪裡：執行緒池，還是作業系統？為什麼執行緒池一忙，連查主機名稱都會變慢？'
+pubDate: 2026-12-01
+series:
+  title: 'Node.js 如何執行你的程式'
+  part: 1
+---
+
+import CallPath from '../../../components/node/CallPath.astro';
+
+## 摘要
+
+Node.js 只用一條執行緒執行你的 JavaScript，一個 Node.js 伺服器程式卻能同時處理許多請求。它做得到，是因為它的 I/O 函式不等結果就返回。慢的部分交給 libuv，也就是 Node.js 底層的 C 函式庫；libuv 再把工作轉給一個小型的執行緒池，或交給作業系統。工作完成後，事件迴圈再執行你的回呼（callback）。
+
+這個系列用五篇文章說明這套機制，每篇一張可以操作的圖。本篇看一次呼叫經過哪些層、在哪裡等待。圖裡的每個數字，都是我在自己的筆電上用 macOS 版 Node.js 24.19 實際執行測得的。這些圖重播的是經過四捨五入的測量結果，並不是在你的瀏覽器裡執行 Node.js。你測到的數字會不一樣，但規律應該相同。
+
+## 先備知識
+
+整個系列都會用到這些名詞。
+
+**回呼（callback）**。你交給 Node.js 的函式，等某件工作完成後再被呼叫。下文直接稱為 callback。
+
+**執行緒（thread）**。作業系統執行的一串指令。一條執行緒一次只做一件事；有好幾條執行緒的程式，就能同時做好幾件事。
+
+**主執行緒（main thread）**。執行你的 JavaScript 的那一條執行緒。你寫的程式碼都在它上面一行一行執行，所以它忙著執行一段程式碼時，其他 JavaScript 都得等。
+
+**libuv**。Node.js 處理所有非同步工作所用的 C 函式庫，包括事件迴圈、執行緒池，以及和作業系統溝通。請參考 [libuv 設計概觀](https://docs.libuv.org/en/v1.x/design.html)。
+
+**事件迴圈（event loop）**。在 Node.js 主執行緒上運轉的迴圈：等待完成的工作，再執行對應的 callback。每一輪都依序走過同樣的階段，再從頭開始：
+
+- **timers**：執行已到期的 `setTimeout()` 和 `setInterval()` callback。
+- **pending**：執行 libuv 延後的少數 I/O callback，例如某些網路錯誤。
+- **poll**：等待 I/O，並執行它們的 callback，例如讀完的檔案、已送達的回應。
+- **check**：執行 `setImmediate()` 的 callback。
+- **close**：執行關閉時的 callback，例如 socket 的 `'close'` 事件。
+
+**執行緒池（thread pool）**。libuv 保留的一小組執行緒，預設四條，專門做會卡住執行緒的工作，例如讀檔或計算密碼雜湊。交給它們做，主執行緒就不必卡在那裡等。執行緒池不執行你的 JavaScript。工作交不交給它，由你呼叫的函式決定：`fs.readFile()` 把讀檔交給它，`fs.readFileSync()` 則在主執行緒上讀。
+
+**微任務（microtask）**。目前的 callback 一結束、事件迴圈往下走之前就會執行的 callback。例如 promise 已經 resolve 時，傳給 `.then()` 的 callback。`process.nextTick()` 的 callback 也在這個時候執行，但有自己的佇列，排在微任務之前。
+
+## 一次呼叫經過哪些層
+
+呼叫 `fs.readFile()` 或 `http.get()` 時，呼叫會立刻返回，你的下一行接著執行；等待發生在別的地方，而在哪裡等，取決於作業系統提供什麼。socket 有資料進來時，作業系統可以通知 libuv，所以不需要任何執行緒等待。檔案則沒有能在各個系統上都靠得住的這種通知，所以由執行緒池的一條執行緒發出會卡住的呼叫、在那裡等，主執行緒就不會被卡住。（讀小檔案時，`fs.readFile()` 其實會依序交給執行緒池四個工作，分別開檔、讀取檔案資訊、讀內容、關檔；圖中把它們合成一個。）
+
+從下面的清單選一種呼叫，一步步看過去。接著勾選核取方塊，讓執行緒池的四條執行緒都忙著跑 `crypto.pbkdf2()`（一個刻意設計得很慢、在執行緒池上執行的雜湊函式），再看一次同一種呼叫。
+
+<CallPath locale="zh-tw" />
+
+這些呼叫等待的地方不同，這決定了執行緒池忙碌時它們會不會變慢：
+
+| 呼叫 | 在哪裡等待 | 執行緒池有空 → 忙碌 |
+|---|---|---|
+| `fs.readFile()` | 執行緒池的一條執行緒 | < 1 → 400 ms |
+| `http.get()` 連 `127.0.0.1` | 作業系統 | 6 → 6 ms |
+| `http.get()` 連 `localhost` | 先在執行緒池查名稱，再交給作業系統 | 8 → 400 ms |
+| 伺服器收到請求 | 作業系統 | 14 → 14 ms |
+| <code>dns.<wbr />resolve4()</code> | 作業系統 | 6 → 6 ms |
+| <code>child_process.<wbr />spawn()</code> | 作業系統 | 4 → 4 ms |
+| `fs.watch()` | 作業系統 | 11 → 11 ms |
+| 系統訊號 | 作業系統 | 4 → 4 ms |
+| `setTimeout(cb, 10)` | 事件迴圈本身 | 11 → 11 ms |
+| <code>crypto.<wbr />randomBytes()</code> | 執行緒池的一條執行緒 | < 1 → 380 ms |
+| `zlib.gzip()` | 執行緒池的一條執行緒 | 2 → 390 ms |
+| <code>fs.<wbr />readFileSync()</code> | 主執行緒本身 | 0.1 → 0.1 ms |
+| `JSON.parse()`，10 MB | 主執行緒本身 | 42 → 44 ms |
+
+*每種呼叫各自單獨測五次，取中位數：從呼叫到 callback 執行的時間；最後兩列沒有 callback，算的是到呼叫返回的時間。HTTP 呼叫的對象是本機的 HTTP 伺服器；伺服器那一列從啟動 curl 用戶端算起，`fs.watch()` 那一列從寫入檔案算起，訊號由另一個行程送出。執行緒池忙碌時，慢的呼叫單次大約在 340 到 520 ms 之間完成，也就是第一個 `crypto.pbkdf2()` 空出執行緒之後。每個 `crypto.pbkdf2()` 呼叫都是 150 萬次迭代，各約 400 ms。*
+
+連 `localhost` 的那一列最值得注意：同樣是網路呼叫，執行緒池忙碌時，換成主機名稱就會被拖慢。socket 本身不用執行緒池，但把名稱轉成位址要用：`http.get()` 用 `dns.lookup()` 解析名稱，`dns.lookup()` 呼叫系統的 `getaddrinfo()`，這個函式會卡住執行緒，所以在執行緒池裡執行。
+
+[Node.js 文件](https://nodejs.org/api/cli.html#uv_threadpool_sizesize)列出了會用到執行緒池的功能，它們共用同一組執行緒：
+
+- `fs` 的非同步函式（檔案監看除外）
+- 非同步的 `crypto` 函式，例如 `crypto.pbkdf2()`、`crypto.scrypt()`、`crypto.randomBytes()`
+- `dns.lookup()`
+- `zlib` 的非同步函式
+
+如果伺服器同時大量做這些事，可以調大 `UV_THREADPOOL_SIZE`，效果見[第二篇](/zh-tw/blog/nodejs-thread-pool-queue/)。
+
+## 重點
+
+- 你的 JavaScript 只在一條執行緒上執行。等待發生在別處：socket 在作業系統裡等，檔案和 `dns.lookup()` 在執行緒池裡等。耗時的 `crypto` 和 `zlib` 運算也在執行緒池上跑。
+- 執行緒池是共用的，所以它一忙，看似無關的呼叫也會變慢，例如讀檔卡在密碼雜湊後面。

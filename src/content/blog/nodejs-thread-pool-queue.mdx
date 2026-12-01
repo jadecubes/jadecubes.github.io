@@ -1,0 +1,36 @@
+---
+title: 'The Node.js Thread Pool Queue'
+description: 'The thread pool has four threads by default, and any more work waits in a queue. Choose a pool size and watch six crypto.pbkdf2() jobs queue for a thread.'
+pubDate: 2026-12-01
+series:
+  title: 'How Node.js Runs Your Code'
+  part: 2
+---
+
+import ThreadPool from '../../components/node/ThreadPool.astro';
+
+The [previous part](/blog/nodejs-where-a-call-waits/) showed that while all four pool threads are busy, file reads and host-name lookups wait in a queue for one to come free. This part looks at that queue on its own. The terms are explained in part 1's [prerequisite knowledge](/blog/nodejs-where-a-call-waits/#prerequisite-knowledge). The numbers come from my laptop with Node.js 24.19 on macOS; the diagram replays those measurements and does not run Node.js in your browser.
+
+## Waiting for a Thread
+
+The pool has four threads unless you set the `UV_THREADPOOL_SIZE` environment variable when Node.js starts. Each `crypto.pbkdf2()` call below needs one thread for about 70 ms. Choose a pool size, run six of them, and watch the Waiting row: a job there does nothing until a thread is free.
+
+<ThreadPool locale="en" />
+
+The diagram replays these runs slowed down, and draws every job in a run with the same length:
+
+| Pool size | When the six jobs finished (ms) |
+|---|---|
+| 1 | 66 · 130 · 194 · 259 · 323 · 388 |
+| 2 | 75, 76 · 149, 149 · 220, 221 |
+| 4 (the default) | 73, 74, 75, 79 · 139, 140 |
+| 6 | between 74 and 99, all in one round |
+
+*Six `crypto.pbkdf2()` calls with 300,000 iterations each. A dot separates the rounds.*
+
+One detail the diagram leaves out: within a round, the finishing order varies; in the run with four threads, job 4 finished first. A bigger pool does not make each job faster: with six jobs at once, the slowest took about 100 ms, while with four threads the first four all finished by 79 ms. Set the variable when you start Node.js; according to the [`UV_THREADPOOL_SIZE` documentation](https://nodejs.org/api/cli.html#uv_threadpool_sizesize), setting `process.env.UV_THREADPOOL_SIZE` from inside a running process is not guaranteed to work, because the pool may already exist.
+
+## Key Points
+
+- The pool has four threads by default, so a fifth job waits until one of them is free.
+- A bigger pool means less waiting, but no job runs faster. Set `UV_THREADPOOL_SIZE` when you start Node.js.

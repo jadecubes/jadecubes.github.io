@@ -1,0 +1,241 @@
+---
+import './diagram.css';
+import type { Locale } from '../../i18n/locales';
+import { LOOP_EXAMPLES, NODE_DIAGRAM_TEXT, type LoopExample } from './strings';
+import StepStatus from './StepStatus.astro';
+
+interface Props {
+	locale: Locale;
+}
+
+const { locale } = Astro.props;
+const { common, loopTurn: text } = NODE_DIAGRAM_TEXT[locale];
+
+/** The phases in libuv's order, drawn clockwise from the top. */
+const PHASES = ['timers', 'pending', 'idle/prepare', 'poll', 'check', 'close'] as const;
+type Phase = (typeof PHASES)[number];
+/**
+ * Where each example's steps happen; the words are in strings.ts. phase null is the main script, before the
+ * loop starts. 'wait': poll is asleep. 'end': nothing is left, so the loop stops after this turn.
+ */
+type Step = { phase: Phase | null; mode?: 'wait' | 'end' };
+const SCRIPT: Record<LoopExample, Step[]> = {
+	phases: PHASES.map((phase) => ({ phase })),
+	timer: [{ phase: null }, { phase: 'timers' }, { phase: 'poll', mode: 'wait' }, { phase: 'timers', mode: 'end' }],
+	file: [{ phase: null }, { phase: 'poll', mode: 'wait' }, { phase: 'poll', mode: 'end' }],
+	server: [{ phase: null }, { phase: 'poll', mode: 'wait' }, { phase: 'poll' }, { phase: 'poll', mode: 'wait' }],
+	immediate: [{ phase: null }, { phase: 'idle/prepare' }, { phase: 'poll' }, { phase: 'check', mode: 'end' }],
+	close: [{ phase: 'poll' }, { phase: 'check' }, { phase: 'close' }],
+};
+const examples = Object.fromEntries(
+	LOOP_EXAMPLES.map((id) => {
+		const words = text.examples[id].steps;
+		if (words.length !== SCRIPT[id].length) throw new Error(`LoopTurn: the ${id} example needs words for every step`);
+		const steps = SCRIPT[id].map((step, index) => ({ ...words[index], phase: step.phase === null ? null : PHASES.indexOf(step.phase), mode: step.mode ?? null }));
+		return [id, { center: id === 'phases' ? text.phasesCenter : text.jobCenter, steps }];
+	}),
+);
+const first = examples[LOOP_EXAMPLES[0]];
+
+// Geometry: pills on a circle, joined by arcs of the same circle.
+const CX = 170;
+const CY = 145;
+const R = 105;
+const PILL_H = 28;
+const nodes = PHASES.map((name, index) => {
+	const angle = ((-90 + (360 / PHASES.length) * index) * Math.PI) / 180;
+	const w = name.length * 7.8 + 22;
+	return { name, x: CX + R * Math.cos(angle), y: CY + R * Math.sin(angle), w, angle };
+});
+const pointAt = (angle: number) => ({ x: CX + R * Math.cos(angle), y: CY + R * Math.sin(angle) });
+const inside = (point: { x: number; y: number }, node: (typeof nodes)[number], margin = 6) =>
+	Math.abs(point.x - node.x) < node.w / 2 + margin && Math.abs(point.y - node.y) < PILL_H / 2 + margin;
+/** Each arc starts where it leaves one pill and ends where it reaches the next. */
+const arcs = nodes.map((from, index) => {
+	const to = nodes[(index + 1) % nodes.length];
+	const end = from.angle + (2 * Math.PI) / nodes.length;
+	const samples: number[] = [];
+	for (let angle = from.angle; angle <= end; angle += Math.PI / 360) samples.push(angle);
+	const outside = samples.filter((angle) => !inside(pointAt(angle), from) && !inside(pointAt(angle), to));
+	const a = pointAt(outside[0]);
+	const b = pointAt(outside[outside.length - 1]);
+	return `M${a.x.toFixed(1)} ${a.y.toFixed(1)}A${R} ${R} 0 0 1 ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+});
+const poll = nodes[PHASES.indexOf('poll')];
+---
+
+<!-- The first example's first step is drawn here; the script redraws on every step. -->
+<figure class="nd-figure" data-nd="loopturn" data-config={JSON.stringify({ examples, stepLabel: common.step })}>
+	<figcaption>{text.label}</figcaption>
+	<noscript><p class="nd-status">{common.noScript}</p></noscript>
+	<div class="nd-controls" role="group" aria-label={text.exampleLabel}>
+		<span class="nd-group-label">{text.exampleLabel}</span>
+		{
+			LOOP_EXAMPLES.map((id, index) => (
+				<button type="button" class="nd-btn" data-example={id} aria-pressed={index === 0 ? 'true' : 'false'}>
+					{id === 'phases' ? text.examples[id].option : <code>{text.examples[id].option}</code>}
+				</button>
+			))
+		}
+	</div>
+
+	<!-- The buttons sit above everything whose height changes, so they stay under the reader's finger,
+	     and stick to the top of the screen with the step text while the reader scrolls to what changed. -->
+	<div class="nd-bar">
+		<div class="nd-controls">
+			<button type="button" class="nd-btn" data-back>{common.back}</button>
+			<button type="button" class="nd-btn nd-primary" data-next>{common.next}</button>
+			<span class="nd-spacer"></span>
+			<button type="button" class="nd-btn" data-reset>{common.reset}</button>
+		</div>
+		<StepStatus groups={Object.fromEntries(Object.entries(examples).map(([id, example]) => [id, example.steps.map((step) => step.text)]))} />
+	</div>
+
+	<svg class="lt-ring" viewBox="0 0 340 290" role="img" aria-label={text.ringLabel}>
+		<defs>
+			<marker id="lt-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+				<path class="lt-arrowhead" d="M0 0L10 5L0 10Z"></path>
+			</marker>
+		</defs>
+		{arcs.map((d, index) => <path class:list={['lt-arc', { 'lt-arc-exit': index === 0 }]} d={d} marker-end="url(#lt-arrow)" />)}
+		<rect class="lt-wait" x={poll.x - poll.w / 2 - 7} y={poll.y - PILL_H / 2 - 7} width={poll.w + 14} height={PILL_H + 14} rx={(PILL_H + 14) / 2}></rect>
+		{
+			nodes.map((node, index) => (
+				<g class:list={['lt-node', { 'is-active': index === first.steps[0].phase }]}>
+					<rect x={node.x - node.w / 2} y={node.y - PILL_H / 2} width={node.w} height={PILL_H} rx={PILL_H / 2} />
+					<text x={node.x} y={node.y}>{node.name}</text>
+				</g>
+			))
+		}
+		<text class="lt-center-label" x={CX} y={CY - 10} data-center-label>{first.center}</text>
+		<text class="lt-center-value" x={CX} y={CY + 14} data-center-value>{first.steps[0].value}</text>
+	</svg>
+	<p class="lt-legend">{text.legend}</p>
+</figure>
+
+<style>
+	.lt-ring {
+		display: block;
+		width: 100%;
+		max-width: 440px;
+		margin: 0.75em auto 0;
+	}
+	.lt-arc {
+		fill: none;
+		stroke: rgb(var(--gray));
+		stroke-width: 1.5;
+	}
+	.lt-arrowhead {
+		fill: rgb(var(--gray));
+	}
+	.lt-node rect {
+		fill: var(--bg);
+		stroke: rgb(var(--gray-light));
+		stroke-width: 1.5;
+		transition:
+			fill 0.3s ease,
+			stroke 0.3s ease;
+	}
+	.lt-node text {
+		fill: rgb(var(--black));
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: 13px;
+		text-anchor: middle;
+		dominant-baseline: central;
+	}
+	/* The event loop’s color, as in CallPath.astro and EventLoop.astro. */
+	.lt-node.is-active rect {
+		fill: var(--nd-loop);
+		stroke: var(--nd-loop);
+		filter: drop-shadow(0 0 6px color-mix(in srgb, var(--nd-loop) 60%, transparent));
+	}
+	.lt-node.is-active text {
+		fill: var(--nd-ink);
+		font-weight: 700;
+	}
+	/* The dashed outline marks the one place the thread can wait. While poll is asleep it turns pink and moves. */
+	.lt-wait {
+		fill: none;
+		stroke: rgb(var(--gray));
+		stroke-width: 1.5;
+		stroke-dasharray: 5 4;
+	}
+	.is-waiting .lt-wait {
+		stroke: var(--nd-loop);
+		stroke-width: 2;
+		animation: lt-march 1s linear infinite;
+	}
+	@keyframes lt-march {
+		to {
+			stroke-dashoffset: -18;
+		}
+	}
+	/* libuv runs due timers last in each turn, then stops if nothing is left: the way on from timers fades. */
+	.is-ended .lt-arc-exit {
+		opacity: 0.2;
+	}
+	.lt-center-label {
+		fill: rgb(var(--gray));
+		font-size: 13px;
+		text-anchor: middle;
+	}
+	.lt-center-value {
+		fill: rgb(var(--black));
+		font-size: 14px;
+		font-weight: 700;
+		text-anchor: middle;
+	}
+	.lt-legend {
+		margin: 0.25em 0 0.75em;
+		color: rgb(var(--gray));
+		font-size: 0.9em;
+		text-align: center;
+	}
+</style>
+
+<script>
+	import { showGroup, wireStepper } from './diagram';
+	import type { LoopStepText } from './strings';
+
+	interface Step extends LoopStepText {
+		/** Index into the ring's phases, or null for the main script before the loop starts. */
+		phase: number | null;
+		mode: 'wait' | 'end' | null;
+	}
+	interface Config {
+		examples: Record<string, { center: string; steps: Step[] }>;
+		stepLabel: string;
+	}
+
+	for (const root of document.querySelectorAll<HTMLElement>('[data-nd="loopturn"]')) {
+		const config = JSON.parse(root.dataset.config!) as Config;
+		const nodes = [...root.querySelectorAll<SVGGElement>('.lt-node')];
+		const stepText = root.querySelector<HTMLElement>('[data-step-text]')!;
+		const centerLabel = root.querySelector<SVGTextElement>('[data-center-label]')!;
+		const centerValue = root.querySelector<SVGTextElement>('[data-center-value]')!;
+		const exampleButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-example]')];
+		let example = config.examples[exampleButtons[0].dataset.example!];
+
+		const stepper = wireStepper(root, {
+			stepLabel: config.stepLabel,
+			count: () => example.steps.length,
+			render: (index) => {
+				const step = example.steps[index];
+				nodes.forEach((node, nodeIndex) => node.classList.toggle('is-active', nodeIndex === step.phase));
+				root.classList.toggle('is-waiting', step.mode === 'wait');
+				root.classList.toggle('is-ended', step.mode === 'end');
+				centerLabel.textContent = example.center;
+				centerValue.textContent = step.value;
+				stepText.textContent = step.text;
+			},
+		});
+
+		for (const button of exampleButtons)
+			button.addEventListener('click', () => {
+				for (const other of exampleButtons) other.setAttribute('aria-pressed', String(other === button));
+				example = config.examples[button.dataset.example!];
+				showGroup(root, button.dataset.example!);
+				stepper.go(0);
+			});
+	}
+</script>

@@ -17,6 +17,10 @@ interface UiText {
 	readArticleLabel: (title: string) => string;
 	noPosts: string;
 	lastUpdatedOn: string;
+	/** Above a post that is part of a series, e.g. "Part 2 of 5 in the series How Node.js Runs Your Code". */
+	seriesIntro: (part: number, total: number, title: string) => string;
+	/** Before the link to the next part, at the end of a post. */
+	nextPart: string;
 	footerRights: string;
 }
 
@@ -39,6 +43,8 @@ export const UI: Record<Locale, UiText> = {
 		readArticleLabel: (title) => `Read ${title}`,
 		noPosts: 'No posts yet.',
 		lastUpdatedOn: 'Last updated on',
+		seriesIntro: (part, total, title) => `Part ${part} of ${total} in the series “${title}”:`,
+		nextPart: 'Next part: ',
 		footerRights: 'All rights reserved.',
 	},
 	'zh-tw': {
@@ -59,6 +65,8 @@ export const UI: Record<Locale, UiText> = {
 		readArticleLabel: (title) => `閱讀〈${title}〉`,
 		noPosts: '目前還沒有文章。',
 		lastUpdatedOn: '最後更新於',
+		seriesIntro: (part, total, title) => `這是系列「${title}」${total} 篇中的第 ${part} 篇：`,
+		nextPart: '下一篇：',
 		footerRights: '版權所有。',
 	},
 	'zh-cn': {
@@ -79,6 +87,8 @@ export const UI: Record<Locale, UiText> = {
 		readArticleLabel: (title) => `阅读《${title}》`,
 		noPosts: '目前还没有文章。',
 		lastUpdatedOn: '最后更新于',
+		seriesIntro: (part, total, title) => `这是系列“${title}”${total} 篇中的第 ${part} 篇：`,
+		nextPart: '下一篇：',
 		footerRights: '版权所有。',
 	},
 };

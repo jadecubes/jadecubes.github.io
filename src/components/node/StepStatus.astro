@@ -1,0 +1,26 @@
+---
+/**
+ * A stepper's counter and step text. The texts of the current group (a call or an example) are laid,
+ * invisible, in the same grid cell as the shown one, so the box is as tall as the group's tallest step
+ * and the diagram below does not move while the reader steps. The first group is current until
+ * showGroup() in diagram.ts picks another.
+ */
+interface Props {
+	groups: Record<string, string[]>;
+}
+const { groups } = Astro.props;
+const first = Object.keys(groups)[0];
+---
+
+<p class="nd-status" aria-live="polite">
+	<span class="nd-step-count"></span>
+	<span class="nd-step-texts"><span data-step-text></span>{
+		Object.entries(groups).flatMap(([group, texts]) =>
+			texts.map((text) => (
+				<span aria-hidden="true" data-group={group} hidden={group !== first}>
+					{text}
+				</span>
+			)),
+		)
+	}</span>
+</p>

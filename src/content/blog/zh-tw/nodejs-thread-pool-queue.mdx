@@ -1,0 +1,36 @@
+---
+title: 'Node.js 執行緒池的佇列'
+description: '執行緒池預設只有四條執行緒，多出來的工作要排隊。選一個執行緒池大小，看六個 crypto.pbkdf2() 工作怎麼排隊。'
+pubDate: 2026-12-01
+series:
+  title: 'Node.js 如何執行你的程式'
+  part: 2
+---
+
+import ThreadPool from '../../../components/node/ThreadPool.astro';
+
+[上一篇](/zh-tw/blog/nodejs-where-a-call-waits/)看到，執行緒池的四條執行緒都在忙時，讀檔和查主機名稱都要排隊，等一條執行緒空出來。這篇單獨看這個佇列。用到的名詞在第一篇的[先備知識](/zh-tw/blog/nodejs-where-a-call-waits/#先備知識)說明；圖裡的數字是在我的筆電上用 macOS 版 Node.js 24.19 測得的，圖重播的是測量結果，並不是在你的瀏覽器裡執行 Node.js。
+
+## 排隊等執行緒
+
+除非在啟動 Node.js 時設定環境變數 `UV_THREADPOOL_SIZE`，執行緒池都是四條執行緒。下面的每個 `crypto.pbkdf2()` 呼叫需要一條執行緒約 70 ms。選一個執行緒池大小，執行六個這樣的工作，並留意「排隊中」那一列：在那裡的工作，要等到有執行緒空出來才能開始。
+
+<ThreadPool locale="zh-tw" />
+
+這張圖是下列測量的放慢重播，同一次執行裡的每個工作都畫成一樣長：
+
+| 執行緒池大小 | 六個工作完成的時間（ms） |
+|---|---|
+| 1 | 66 · 130 · 194 · 259 · 323 · 388 |
+| 2 | 75、76 · 149、149 · 220、221 |
+| 4（預設） | 73、74、75、79 · 139、140 |
+| 6 | 74 到 99 之間，一輪全部完成 |
+
+*六個各 30 萬次迭代的 `crypto.pbkdf2()` 呼叫。圓點分隔每一輪。*
+
+有一個細節圖裡沒有畫出來：同一輪裡的完成順序不固定，四條執行緒那次，最先完成的是工作 4。執行緒池加大並不會讓每個工作變快：六個工作同時跑時，最慢的花了約 100 ms，而四條執行緒時，前四個工作都在 79 ms 內完成。請在啟動 Node.js 時設定這個變數；[`UV_THREADPOOL_SIZE` 的文件](https://nodejs.org/api/cli.html#uv_threadpool_sizesize)指出，在執行中的程式裡設定 `process.env.UV_THREADPOOL_SIZE` 不保證有效，因為執行緒池可能已經建立了。
+
+## 重點
+
+- 執行緒池預設只有四條執行緒，第五個工作要等其中一條空出來。
+- 加大執行緒池能減少排隊，但不會讓每個工作變快。要在啟動 Node.js 時設定 `UV_THREADPOOL_SIZE`。

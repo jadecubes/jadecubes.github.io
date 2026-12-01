@@ -1,0 +1,84 @@
+---
+title: 'Where a Node.js Call Waits'
+description: 'When you call fs.readFile() or http.get(), where does the waiting happen: on the thread pool or in the operating system? And why does a busy pool slow down even a host-name lookup?'
+pubDate: 2026-12-01
+series:
+  title: 'How Node.js Runs Your Code'
+  part: 1
+---
+
+import CallPath from '../../components/node/CallPath.astro';
+
+## Summary
+
+Node.js runs your JavaScript on a single thread, yet one Node.js server can handle many requests at once. It manages this because its I/O functions return without waiting. The slow part goes to libuv, the C library underneath Node.js, which passes it on to a small pool of threads or to the operating system. When the work is done, the event loop runs your callback.
+
+This series shows that machinery in five articles, each with one interactive diagram. This one shows where a call goes and where it waits. Every number in the series comes from running the code on my laptop with Node.js 24.19 on macOS. The diagrams replay those measurements, slightly rounded; they do not run Node.js in your browser. Your numbers will differ, but the pattern should not.
+
+## Prerequisite Knowledge
+
+The whole series uses these terms.
+
+**Callback.** A function you pass to Node.js to be called later, when some work has finished.
+
+**Thread.** A sequence of instructions that the operating system runs. One thread does one thing at a time; a program with several threads can do several things at once.
+
+**Main thread.** The thread that runs your JavaScript. All your code runs on it, one line after another, so while it is busy with one piece of code, the rest of your JavaScript waits.
+
+**libuv.** The C library that Node.js uses for everything asynchronous: the event loop, the thread pool, and talking to the operating system. See the [libuv design overview](https://docs.libuv.org/en/v1.x/design.html).
+
+**Event loop.** A loop on the Node.js main thread that waits for finished work and runs the callbacks attached to it. Each turn goes through the same phases in order, then starts again:
+
+- **timers** runs the `setTimeout()` and `setInterval()` callbacks that are due.
+- **pending** runs a few I/O callbacks that libuv put off, such as some network errors.
+- **poll** waits for I/O and runs its callbacks, such as a finished file read or a response that has arrived.
+- **check** runs `setImmediate()` callbacks.
+- **close** runs close callbacks, such as a socket's `'close'` event.
+
+**Thread pool.** A small set of threads, four by default, that libuv keeps for work that would otherwise block the main thread, such as reading a file or hashing a password. It never runs your JavaScript. The function you call decides whether work goes to the pool: `fs.readFile()` sends the read there, while `fs.readFileSync()` reads on the main thread.
+
+**Microtask.** A callback that runs as soon as the current callback ends, before the event loop moves on. The callback you pass to a resolved promise's `.then()` is one. `process.nextTick()` callbacks run at the same moment from their own queue, just before the microtasks.
+
+## Where a Call Goes
+
+When you call `fs.readFile()` or `http.get()`, the call returns straight away and your next line runs. The waiting happens somewhere else, and where depends on what the operating system offers. For a socket, the operating system can tell libuv when data arrives, so no thread has to wait. For a file, libuv has no such notice it can rely on across systems, so a pool thread makes the blocking call and waits instead, and the main thread stays free. (For a small file, `fs.readFile()` actually sends four such jobs to the pool in turn, to open the file, look up its size, read it and close it; the diagram shows them as one.)
+
+Pick a call from the list below and step through it. Then tick the box, which keeps all four pool threads busy with `crypto.pbkdf2()`, a deliberately slow hashing function that runs on the pool, and step through the same call again.
+
+<CallPath locale="en" />
+
+The calls wait in different places, and that decides whether a busy pool slows them down:
+
+| Call | Where it waits | Pool free → busy |
+|---|---|---|
+| `fs.readFile()` | a pool thread | < 1 → 400 ms |
+| `http.get()` to `127.0.0.1` | the operating system | 6 → 6 ms |
+| `http.get()` to `localhost` | a pool thread for the name lookup, then the operating system | 8 → 400 ms |
+| a server receiving a request | the operating system | 14 → 14 ms |
+| <code>dns.<wbr />resolve4()</code> | the operating system | 6 → 6 ms |
+| <code>child_process.<wbr />spawn()</code> | the operating system | 4 → 4 ms |
+| `fs.watch()` | the operating system | 11 → 11 ms |
+| a signal | the operating system | 4 → 4 ms |
+| `setTimeout(cb, 10)` | the event loop itself | 11 → 11 ms |
+| <code>crypto.<wbr />randomBytes()</code> | a pool thread | < 1 → 380 ms |
+| `zlib.gzip()` | a pool thread | 2 → 390 ms |
+| <code>fs.<wbr />readFileSync()</code> | the main thread itself | 0.1 → 0.1 ms |
+| `JSON.parse()` of 10 MB | the main thread itself | 42 → 44 ms |
+
+*Median of five runs, each call measured on its own: the time until the callback ran, or for the last two rows, which have no callback, until the call returned. The HTTP calls went to a local HTTP server; the server row counts from starting a curl client, the `fs.watch()` row from writing the file, and the signal came from another process. With the pool busy, single runs of the slow calls finished after about 340 to 520 ms, once the first `crypto.pbkdf2()` freed a thread. Each `crypto.pbkdf2()` call used 1.5 million iterations and took about 400 ms.*
+
+The `localhost` row is the one to notice: it is a network call too, yet with a host name it slows down while the pool is busy. Sockets do not use the pool, but turning a name into an address does: `http.get()` resolves names with `dns.lookup()`, which calls the system's `getaddrinfo()`, a function that blocks its thread, so it runs on the pool.
+
+The [Node.js documentation](https://nodejs.org/api/cli.html#uv_threadpool_sizesize) lists what uses the pool; all of it shares the same threads:
+
+- asynchronous `fs` functions, except the file watchers
+- asynchronous `crypto` functions, such as `crypto.pbkdf2()`, `crypto.scrypt()` and `crypto.randomBytes()`
+- `dns.lookup()`
+- asynchronous `zlib` functions
+
+If a server does a lot of these at once, you can raise `UV_THREADPOOL_SIZE`; [part 2](/blog/nodejs-thread-pool-queue/) shows the effect.
+
+## Key Points
+
+- Your JavaScript runs on one thread. The waiting happens elsewhere: in the operating system for sockets, and on the thread pool for files and `dns.lookup()`. Slow `crypto` and `zlib` work also runs on the pool.
+- The pool is shared, so a busy pool slows calls that seem unrelated, such as a file read stuck behind password hashing.

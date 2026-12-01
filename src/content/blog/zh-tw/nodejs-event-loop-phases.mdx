@@ -1,0 +1,84 @@
+---
+title: 'Node.js 的事件迴圈為什麼是這個順序'
+description: '一條執行緒怎麼同時等很多事，又不讓計時器遲到？跟著五個範例工作繞事件迴圈一圈，看 libuv 的設計怎麼回答。'
+pubDate: 2026-12-01
+series:
+  title: 'Node.js 如何執行你的程式'
+  part: 3
+---
+
+import LoopTurn from '../../../components/node/LoopTurn.astro';
+
+事件迴圈各階段做什麼，在第一篇的[先備知識](/zh-tw/blog/nodejs-where-a-call-waits/#先備知識)有說明。這篇看它們為什麼是這個順序。
+
+## 一條執行緒，怎麼等很多事？
+
+一個伺服器可能同時開著上千個連線、幾個計時器，還在讀檔。如果每件事都派一條執行緒去等，執行緒多到一定程度，記憶體和切換的成本就吃不消。Node.js 只用一條主執行緒跑你的 JavaScript，所以它得回答兩個問題：第一，在哪裡等、等多久？第二，怎麼保證每件事都輪得到？
+
+## 主執行緒在做什麼
+
+你的 JavaScript 都在主執行緒上執行。呼叫 `setTimeout()` 或 `fs.readFile()` 時，主執行緒不會停下來等，而是接著執行你的下一行：
+
+```js
+console.log('A');
+setTimeout(() => console.log('C'), 100);
+console.log('B');
+```
+
+這段程式先印出 A、B，約 100 ms 後才印出 C。主程式跑完後，主執行緒就一直跑事件迴圈，直到沒有工作要等。一輪大致是這樣：
+
+```text
+while (true) {
+  timers   執行已到期計時器的 callback
+           如果沒有工作要等，就結束
+  pending  執行 libuv 延後的 I/O callback
+  poll     等待 I/O（等多久見下一節）
+  poll     執行已完成 I/O 的 callback
+  check    執行 setImmediate() 的 callback
+  close    執行關閉時的 callback
+}
+```
+
+會卡住執行緒的工作（例如讀檔）交給執行緒池。以 `fs.readFile(path, cb)` 為例，兩種執行緒這樣分工：
+
+| 主執行緒 | 執行緒池 |
+|---|---|
+| 執行 `fs.readFile()`，接著執行下一行 | 接到讀檔工作 |
+| 主程式跑完，在 poll 等待 | 讀檔，等磁碟送回資料 |
+| 被叫醒，在 poll 執行 `cb` | 讀完，叫醒主執行緒 |
+
+兩種執行緒靠兩個佇列交接：
+
+- 交出工作：執行緒池的執行緒沒事時在睡覺。主執行緒把讀檔工作放進執行緒池共用的待辦佇列，再叫醒一條睡著的執行緒，由它從佇列取出工作來做。四條都在忙時，工作就留在佇列裡排隊，所以在[第一篇](/zh-tw/blog/nodejs-where-a-call-waits/)裡，讀檔會被 `crypto.pbkdf2()` 拖慢。
+- 交回結果：那條執行緒做完後，把工作放進事件迴圈的完成佇列，再叫醒在 poll 等待的主執行緒。主執行緒從完成佇列取出工作，執行 `cb`。
+
+等硬碟的是執行緒池的執行緒，主執行緒不用等。socket 則不經過執行緒池：作業系統收到資料時，直接叫醒在 poll 等待的主執行緒。
+
+## 只在 poll 等，而且先算好等多久
+
+[libuv 文件](https://docs.libuv.org/en/v1.x/design.html#the-i-o-loop)寫道：每一輪，事件迴圈只在一個地方停下來等待 I/O，就是 poll 階段（在 Linux 上是 epoll 呼叫，在 macOS 上是 kqueue）；進 poll 之前，先依這些規則算好要等多久：
+
+- 已經有事可做，或有東西正在關閉：不等。有 `setImmediate()` 在排隊時，Node.js 會啟用 libuv 的 idle 鉤子（hook，poll 之前的一個內部步驟），這就算有事可做。
+- 有計時器：最多等到最近的一個到期。
+- 只剩 I/O 可等，例如開著的伺服器：沒有上限，一直等。
+- 什麼都不剩：不等，這一輪走完就結束。
+
+這代表：有事可做時不睡，有計時器時不睡過頭，只等 I/O 時就一直睡、不占 CPU。其他階段都排在這個等待點的前後：timers 在前，因為先處理完到期的計時器，才知道最多能睡多久；check 緊接在後，給「這批 I/O 處理完就要做」的工作。
+
+下圖先按「各階段的用途」繞一圈，再選一個範例工作跟著它走：callback 在哪個階段執行、poll 為它等多久。數字是我在筆電上用 macOS 版 Node.js 24.19 測得的；圖重播的是測得的結果，並不是在你的瀏覽器裡執行 Node.js。
+
+<LoopTurn locale="zh-tw" />
+
+## 為什麼 I/O 不會被餓死
+
+每個階段只執行開始時已經排好的工作。libuv 文件舉了計時器的例子：事件迴圈每一輪只更新一次「現在幾點」，處理計時器途中才到期的，要等下一輪。Node.js 的 `setImmediate()` 也一樣：在它的 callback 裡再呼叫 `setImmediate()`，新的 callback 要等下一輪才執行。
+
+這代表：只要每個 callback 都會結束，每個階段的工作就是有限的，所以每一輪一定走得到 poll，已完成的 I/O 最晚在下一次 poll 被處理。不過「走得到」不等於「走得快」：一個慢的 callback 會讓其他事一起等，[第五篇](/zh-tw/blog/nodejs-slow-code-blocks-everything/)會看到。
+
+例外是 `process.nextTick()` 和 promise 的 callback。它們不屬於任何階段：每個 callback 結束後，Node.js 都會把它們的佇列清空，連清空途中新加入的也一起執行。所以不斷加入 nextTick callback，事件迴圈就永遠走不到 poll，I/O 只能一直等。下一篇一步步執行一段程式，看這幾種方法誰先誰後。
+
+## 重點
+
+- poll 是事件迴圈唯一會停下來等的地方。進去之前先算好等多久：有事就不等，有計時器就等到它到期，只剩 I/O 就一直等。
+- 計時器的 callback 在 timers 執行，I/O 的 callback 在 poll，`setImmediate()` 在 check，`'close'` 事件在 close。
+- 每個階段只做開始時已排好的工作，所以每一輪都走得到 poll；`process.nextTick()` 和 promise 是例外。

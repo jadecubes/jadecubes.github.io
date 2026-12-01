@@ -1,0 +1,37 @@
+---
+title: '一个慢循环如何卡住 Node.js'
+description: '所有回调都在同一个线程上执行。加入一个 600 ms 的循环，看每 100 ms 触发一次的定时器会怎样。'
+pubDate: 2026-12-01
+series:
+  title: 'Node.js 如何运行你的代码'
+  part: 5
+---
+
+import Blocking from '../../../components/node/Blocking.astro';
+
+用到的名词在第一篇的[前置知识](/zh-cn/blog/nodejs-where-a-call-waits/#前置知识)中说明。图里的数字是在我的笔记本电脑上用 macOS 版 Node.js 24.19 测得的，图回放的是测量结果，并不是在你的浏览器里运行 Node.js。
+
+## 主线程忙的时候
+
+你所有的回调都在同一个线程上执行，所以你的代码在忙的时候，其他什么都不会执行：定时器不会触发，其他请求的回调也不会运行。下面的代码每 100 ms 打印一行。勾选下方的复选框，加入一个让主线程忙 600 ms 的循环，再比较两次运行的结果。
+
+```js
+const start = Date.now();
+const timer = setInterval(() => console.log(`tick at ${Date.now() - start} ms`), 100);
+
+// 勾选复选框时才有这个循环：
+setTimeout(() => {
+  const loopStart = Date.now();
+  while (Date.now() - loopStart < 600) {} // 让主线程忙 600 ms
+}, 250);
+
+setTimeout(() => clearInterval(timer), 1300);
+```
+
+<Blocking locale="zh-cn" />
+
+服务器也一样：只要一个请求的回调花 600 ms 计算，其他所有请求就可能都要等上 600 ms。常见的解法是用 `worker_threads` 把 CPU 密集的工作移到 worker 线程，或者把它切成小块，让事件循环能在小块之间运转。Node.js 的指南 [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) 对两种做法都有说明。
+
+## 要点
+
+- 慢的 JavaScript 会卡住所有事情，包括定时器和其他请求。把它移到 worker 线程，或切成小块。

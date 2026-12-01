@@ -1,0 +1,286 @@
+---
+import './diagram.css';
+import type { Locale } from '../../i18n/locales';
+import { NODE_DIAGRAM_TEXT } from './strings';
+import StepStatus from './StepStatus.astro';
+
+interface Props {
+	locale: Locale;
+}
+
+const { locale } = Astro.props;
+const { common, eventLoop: text } = NODE_DIAGRAM_TEXT[locale];
+
+/** The program being stepped through. The article gives its measured output. */
+const PROGRAM = [
+	"const fs = require('node:fs');",
+	'',
+	'fs.readFile(__filename, () => {',
+	"  setTimeout(() => console.log('timeout'), 0);",
+	"  setImmediate(() => console.log('immediate'));",
+	"  Promise.resolve().then(() => console.log('promise'));",
+	"  process.nextTick(() => console.log('nextTick'));",
+	"  console.log('callback');",
+	'});',
+];
+const PHASES = ['timers', 'pending', 'poll', 'check', 'close'];
+
+/**
+ * The state after each step: the code line that is running (for a queued callback, the line that
+ * queued it), the phase, and what each queue and the console hold. The words are in strings.ts.
+ */
+const STATES = [
+	{ line: 3, phase: null, tick: [], micro: [], timers: [], check: [], out: [] },
+	{ line: 3, phase: 'poll', tick: [], micro: [], timers: [], check: [], out: [] },
+	{ line: 4, phase: 'poll', tick: [], micro: [], timers: ['timeout'], check: [], out: [] },
+	{ line: 5, phase: 'poll', tick: [], micro: [], timers: ['timeout'], check: ['immediate'], out: [] },
+	{ line: 6, phase: 'poll', tick: [], micro: ['promise'], timers: ['timeout'], check: ['immediate'], out: [] },
+	{ line: 7, phase: 'poll', tick: ['nextTick'], micro: ['promise'], timers: ['timeout'], check: ['immediate'], out: [] },
+	{ line: 8, phase: 'poll', tick: ['nextTick'], micro: ['promise'], timers: ['timeout'], check: ['immediate'], out: ['callback'] },
+	{ line: 7, phase: 'poll', tick: [], micro: ['promise'], timers: ['timeout'], check: ['immediate'], out: ['callback', 'nextTick'] },
+	{ line: 6, phase: 'poll', tick: [], micro: [], timers: ['timeout'], check: ['immediate'], out: ['callback', 'nextTick', 'promise'] },
+	{ line: 5, phase: 'check', tick: [], micro: [], timers: ['timeout'], check: [], out: ['callback', 'nextTick', 'promise', 'immediate'] },
+	{ line: 4, phase: 'timers', tick: [], micro: [], timers: [], check: [], out: ['callback', 'nextTick', 'promise', 'immediate', 'timeout'] },
+	{ line: null, phase: null, tick: [], micro: [], timers: [], check: [], out: ['callback', 'nextTick', 'promise', 'immediate', 'timeout'] },
+];
+if (STATES.length !== text.steps.length) throw new Error('EventLoop: every step needs words');
+const steps = STATES.map((state, index) => ({ ...state, text: text.steps[index] }));
+const queueKeys = ['tick', 'micro', 'timers', 'check'] as const;
+---
+
+<figure class="nd-figure" data-nd="eventloop" data-steps={JSON.stringify(steps)} data-text={JSON.stringify({ step: common.step, empty: common.empty })}>
+	<figcaption>{text.label}</figcaption>
+	<noscript><p class="nd-status">{common.noScript}</p></noscript>
+	<!-- The buttons sit above everything whose height changes, so they stay under the reader's finger,
+	     and stick to the top of the screen with the step text while the reader scrolls to what changed. -->
+	<div class="nd-bar">
+		<div class="nd-controls">
+			<button type="button" class="nd-btn" data-back>{common.back}</button>
+			<button type="button" class="nd-btn nd-primary" data-next>{common.next}</button>
+			<span class="nd-spacer"></span>
+			<button type="button" class="nd-btn" data-reset>{common.reset}</button>
+		</div>
+		<StepStatus groups={{ program: text.steps }} />
+	</div>
+
+	<pre class="el-code">{PROGRAM.map((line, index) => <span class="el-line" data-line={index + 1}><span class="el-num">{index + 1}</span><span class="el-text">{line || ' '}</span></span>)}</pre>
+	<div class="nd-group-label el-phases-label">{text.phasesLabel}</div>
+	<ol class="el-phases">
+		{PHASES.map((phase) => <li class="el-phase" data-phase={phase}>{phase}</li>)}
+	</ol>
+	<dl class="el-queues">
+		{
+			queueKeys.map((key) => (
+				<div class="el-queue">
+					<dt>{text.queues[key]}</dt>
+					<dd data-queue={key} />
+				</div>
+			))
+		}
+	</dl>
+	<div class="el-console">
+		<span class="nd-group-label">{text.output}</span>
+		<div class="el-out" data-queue="out"></div>
+	</div>
+</figure>
+
+<style>
+	.el-code {
+		margin: 1em 0 0;
+		padding: 0.75em 0;
+		background: var(--bg);
+		border: 1px solid rgb(var(--gray-light));
+		font-size: 0.85em;
+		line-height: 1.6;
+	}
+	/* Long lines wrap under their own text, indented, rather than under the line number. */
+	.el-line {
+		display: grid;
+		grid-template-columns: 2.6em minmax(0, 1fr);
+		padding: 0 0.75em 0 0;
+		border-left: 3px solid transparent;
+		transition: background-color 0.3s ease;
+	}
+	.el-line.is-active {
+		border-left-color: var(--nd-yellow);
+		background: color-mix(in srgb, var(--nd-yellow) 24%, transparent);
+	}
+	.el-num {
+		padding-right: 0.6em;
+		text-align: right;
+		color: rgb(var(--gray));
+		user-select: none;
+	}
+	.el-text {
+		padding-left: 4ch;
+		text-indent: -4ch;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.el-phases-label {
+		margin-top: 0.75em;
+	}
+	.el-phases {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.3em;
+		margin: 0.3em 0 0.75em;
+		padding: 0;
+		list-style: none;
+	}
+	.el-phase {
+		margin: 0;
+		padding: 0.1em 0.6em;
+		border: 1px solid rgb(var(--gray-light));
+		border-radius: 999px;
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: 0.85em;
+		transition:
+			background-color 0.3s ease,
+			color 0.3s ease;
+	}
+	/* The arrows sit between the pills, and the last one says the loop starts again. */
+	.el-phase + .el-phase::before,
+	.el-phases::after {
+		color: rgb(var(--gray));
+	}
+	.el-phase + .el-phase {
+		position: relative;
+		margin-left: 1.2em;
+	}
+	.el-phase + .el-phase::before {
+		content: '→';
+		content: '→' / '';
+		position: absolute;
+		left: -1.25em;
+	}
+	.el-phases::after {
+		content: '↻';
+		content: '↻' / '';
+		font-size: 1.1em;
+	}
+	/* The event loop's color, as in the call-path diagram (CallPath.astro). */
+	.el-phase.is-active {
+		border-color: var(--nd-loop);
+		background: var(--nd-loop);
+		color: var(--nd-ink);
+		font-weight: 700;
+		box-shadow: 0 0 14px color-mix(in srgb, var(--nd-loop) 60%, transparent);
+	}
+	.el-queues {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		column-gap: 1em;
+		margin: 0;
+	}
+	/* Every queued callback is blue, as a queued job is in ThreadPool.astro. */
+	.el-queue {
+		padding: 0.35em 0;
+		border-top: 1px solid rgb(var(--gray-light));
+	}
+	.el-queue dt {
+		color: rgb(var(--gray));
+		font-size: 0.9em;
+	}
+	.el-queue dd {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.3em;
+		min-height: 1.6em;
+		margin: 0.15em 0 0;
+	}
+	.el-console {
+		--nd-chip: var(--nd-yellow);
+		margin-top: 0.75em;
+		padding: 0.5em 0.75em;
+		background: var(--bg);
+		border: 1px solid rgb(var(--gray-light));
+		border-radius: 8px;
+	}
+	.el-out {
+		display: flex;
+		flex-wrap: wrap;
+		align-content: flex-start;
+		align-items: flex-start;
+		gap: 0.3em;
+		min-height: 1.6em;
+		margin-top: 0.2em;
+	}
+	/* On a phone the step bar sticks to the top, so the code, phases, queues and console are drawn
+	   more compactly, so the line a step names and what that step changed fit together on as many
+	   steps as possible. Where they do not, the phases, queues and console still show together.
+	   The console keeps room for two rows, so the article below does not jump when it wraps. */
+	@media (max-width: 520px) {
+		.el-code {
+			padding: 0.5em 0;
+			font-size: 0.78em;
+			line-height: 1.4;
+		}
+		.el-phases {
+			margin: 0.2em 0 0.5em;
+		}
+		.el-queue {
+			padding: 0.2em 0;
+		}
+		.el-queue dd {
+			margin-top: 0;
+		}
+		.el-console {
+			margin-top: 0.5em;
+			padding: 0.35em 0.6em;
+		}
+		.el-text {
+			padding-left: 2ch;
+			text-indent: -2ch;
+		}
+		.el-phase {
+			padding: 0.1em 0.45em;
+			font-size: 0.78em;
+		}
+		.el-phase + .el-phase {
+			margin-left: 1em;
+		}
+		.el-phase + .el-phase::before {
+			left: -1.05em;
+		}
+		.el-queue dt {
+			font-size: 0.8em;
+		}
+		.el-out {
+			min-height: calc(2 * 1.6em + 0.3em);
+		}
+	}
+	/* The narrowest phones need three rows for the five console chips. */
+	@media (max-width: 360px) {
+		.el-out {
+			min-height: calc(3 * 1.6em + 2 * 0.3em);
+		}
+	}
+</style>
+
+<script>
+	import { setChips, wireStepper } from './diagram';
+
+	type Queue = 'tick' | 'micro' | 'timers' | 'check' | 'out';
+	type Step = Record<Queue, string[]> & { line: number | null; phase: string | null; text: string };
+
+	for (const root of document.querySelectorAll<HTMLElement>('[data-nd="eventloop"]')) {
+		const steps = JSON.parse(root.dataset.steps!) as Step[];
+		const { step: stepLabel, empty } = JSON.parse(root.dataset.text!) as { step: string; empty: string };
+		const lines = [...root.querySelectorAll<HTMLElement>('.el-line')];
+		const phases = [...root.querySelectorAll<HTMLElement>('.el-phase')];
+		const queues = [...root.querySelectorAll<HTMLElement>('[data-queue]')];
+		const status = root.querySelector<HTMLElement>('[data-step-text]')!;
+
+		const render = (index: number) => {
+			const step = steps[index];
+			for (const line of lines) line.classList.toggle('is-active', Number(line.dataset.line) === step.line);
+			for (const phase of phases) phase.classList.toggle('is-active', phase.dataset.phase === step.phase);
+			for (const target of queues) setChips(target, step[target.dataset.queue as Queue], empty);
+			status.textContent = step.text;
+		};
+
+		wireStepper(root, { stepLabel, count: () => steps.length, render });
+	}
+</script>

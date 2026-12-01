@@ -1,0 +1,36 @@
+---
+title: 'Node.js 线程池的队列'
+description: '线程池默认只有四个线程，多出来的任务要排队。选一个线程池大小，看六个 crypto.pbkdf2() 任务怎么排队。'
+pubDate: 2026-12-01
+series:
+  title: 'Node.js 如何运行你的代码'
+  part: 2
+---
+
+import ThreadPool from '../../../components/node/ThreadPool.astro';
+
+[上一篇](/zh-cn/blog/nodejs-where-a-call-waits/)看到，线程池的四个线程都在忙时，读文件和查询主机名都要排队，等一个线程空出来。这篇单独看这个队列。用到的名词在第一篇的[前置知识](/zh-cn/blog/nodejs-where-a-call-waits/#前置知识)中说明；图里的数字是在我的笔记本电脑上用 macOS 版 Node.js 24.19 测得的，图回放的是测量结果，并不是在你的浏览器里运行 Node.js。
+
+## 排队等线程
+
+除非在启动 Node.js 时设置环境变量 `UV_THREADPOOL_SIZE`，线程池都是四个线程。下面的每个 `crypto.pbkdf2()` 调用需要一个线程约 70 ms。选一个线程池大小，运行六个这样的任务，并留意“排队中”那一行：在那里的任务，要等到有线程空出来才能开始。
+
+<ThreadPool locale="zh-cn" />
+
+这张图是下列测量的放慢回放，同一次运行里的每个任务都画成一样长：
+
+| 线程池大小 | 六个任务完成的时间（ms） |
+|---|---|
+| 1 | 66 · 130 · 194 · 259 · 323 · 388 |
+| 2 | 75、76 · 149、149 · 220、221 |
+| 4（默认） | 73、74、75、79 · 139、140 |
+| 6 | 74 到 99 之间，一轮全部完成 |
+
+*六个各 30 万次迭代的 `crypto.pbkdf2()` 调用。圆点分隔每一轮。*
+
+有一个细节图里没有画出来：同一轮里的完成顺序不固定，四个线程那次，最先完成的是任务 4。线程池加大并不会让每个任务变快：六个任务同时运行时，最慢的花了约 100 ms，而四个线程时，前四个任务都在 79 ms 内完成。请在启动 Node.js 时设置这个变量；[`UV_THREADPOOL_SIZE` 的文档](https://nodejs.org/api/cli.html#uv_threadpool_sizesize)指出，在运行中的进程里设置 `process.env.UV_THREADPOOL_SIZE` 不保证有效，因为线程池可能已经创建了。
+
+## 要点
+
+- 线程池默认只有四个线程，第五个任务要等其中一个空出来。
+- 加大线程池能减少排队，但不会让每个任务变快。要在启动 Node.js 时设置 `UV_THREADPOOL_SIZE`。

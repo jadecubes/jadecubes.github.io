@@ -1,0 +1,84 @@
+---
+title: 'Node.js 的一次调用在哪里等待'
+description: '调用 fs.readFile() 或 http.get() 时，等待发生在哪里：线程池，还是操作系统？为什么线程池一忙，连查询主机名都会变慢？'
+pubDate: 2026-12-01
+series:
+  title: 'Node.js 如何运行你的代码'
+  part: 1
+---
+
+import CallPath from '../../../components/node/CallPath.astro';
+
+## 概述
+
+Node.js 只用一个线程执行你的 JavaScript，一个 Node.js 服务器进程却能同时处理许多请求。它做得到，是因为它的 I/O 函数不等结果就返回。慢的部分交给 libuv，也就是 Node.js 底层的 C 库；libuv 再把工作转给一个小型的线程池，或交给操作系统。工作完成后，事件循环再执行你的回调。
+
+这个系列用五篇文章讲解这套机制，每篇一张可以操作的图。本篇看一次调用经过哪些层、在哪里等待。图里的每个数字，都是我在自己的笔记本电脑上用 macOS 版 Node.js 24.19 实际运行测得的。这些图回放的是稍作取整的测量结果，并不是在你的浏览器里运行 Node.js。你测到的数字会不一样，但规律应该相同。
+
+## 前置知识
+
+整个系列都会用到这些名词。
+
+**回调（callback）**。你交给 Node.js 的函数，等某项工作完成后再被调用。
+
+**线程（thread）**。操作系统执行的一串指令。一个线程一次只做一件事；有多个线程的程序，就能同时做多件事。
+
+**主线程（main thread）**。运行你的 JavaScript 的那个线程。你写的代码都在它上面一行一行执行，所以它忙着执行一段代码时，其他 JavaScript 都得等。
+
+**libuv**。Node.js 处理所有异步工作所用的 C 库，包括事件循环、线程池，以及和操作系统打交道。参见 [libuv 设计概览](https://docs.libuv.org/en/v1.x/design.html)。
+
+**事件循环（event loop）**。在 Node.js 主线程上运转的循环：等待已完成的工作，再执行对应的回调。每一轮都按顺序走过同样的阶段，再从头开始：
+
+- **timers**：执行已到期的 `setTimeout()` 和 `setInterval()` 回调。
+- **pending**：执行 libuv 推迟的少数 I/O 回调，例如某些网络错误。
+- **poll**：等待 I/O，并执行它们的回调，例如读完的文件、已到达的响应。
+- **check**：执行 `setImmediate()` 的回调。
+- **close**：执行关闭时的回调，例如 socket 的 `'close'` 事件。
+
+**线程池（thread pool）**。libuv 保留的一小组线程，默认四个，专门做会阻塞线程的工作，比如读文件或计算密码哈希。交给它们做，主线程就不必卡在那里等。线程池不运行你的 JavaScript。工作交不交给它，由你调用的函数决定：`fs.readFile()` 把读文件交给它，`fs.readFileSync()` 则在主线程上读。
+
+**微任务（microtask）**。当前回调一结束、事件循环继续往下走之前就会执行的回调。例如 promise 已经 resolve 时，传给 `.then()` 的回调。`process.nextTick()` 的回调也在这个时候执行，但有自己的队列，排在微任务之前。
+
+## 一次调用经过哪些层
+
+调用 `fs.readFile()` 或 `http.get()` 时，调用会立即返回，你的下一行接着执行；等待发生在别的地方，而在哪里等，取决于操作系统提供什么。socket 有数据到达时，操作系统可以通知 libuv，所以不需要任何线程等待。文件则没有能在各个系统上都靠得住的这种通知，所以由线程池的一个线程发出阻塞调用、在那里等，主线程就不会被阻塞。（读小文件时，`fs.readFile()` 其实会依次交给线程池四个任务，分别打开文件、读取文件信息、读内容、关闭文件；图中把它们合成一个。）
+
+从下面的列表中选一种调用，一步步看下去。然后勾选复选框，让线程池的四个线程都忙着跑 `crypto.pbkdf2()`（一个刻意设计得很慢、在线程池上执行的哈希函数），再看一次同一种调用。
+
+<CallPath locale="zh-cn" />
+
+这些调用等待的地方不同，这决定了线程池繁忙时它们会不会变慢：
+
+| 调用 | 在哪里等待 | 线程池空闲 → 繁忙 |
+|---|---|---|
+| `fs.readFile()` | 线程池的一个线程 | < 1 → 400 ms |
+| `http.get()` 连 `127.0.0.1` | 操作系统 | 6 → 6 ms |
+| `http.get()` 连 `localhost` | 先在线程池查询主机名，再交给操作系统 | 8 → 400 ms |
+| 服务器收到请求 | 操作系统 | 14 → 14 ms |
+| <code>dns.<wbr />resolve4()</code> | 操作系统 | 6 → 6 ms |
+| <code>child_process.<wbr />spawn()</code> | 操作系统 | 4 → 4 ms |
+| `fs.watch()` | 操作系统 | 11 → 11 ms |
+| 系统信号 | 操作系统 | 4 → 4 ms |
+| `setTimeout(cb, 10)` | 事件循环本身 | 11 → 11 ms |
+| <code>crypto.<wbr />randomBytes()</code> | 线程池的一个线程 | < 1 → 380 ms |
+| `zlib.gzip()` | 线程池的一个线程 | 2 → 390 ms |
+| <code>fs.<wbr />readFileSync()</code> | 主线程本身 | 0.1 → 0.1 ms |
+| `JSON.parse()`，10 MB | 主线程本身 | 42 → 44 ms |
+
+*每种调用各自单独测五次，取中位数：从调用到回调执行的时间；最后两行没有回调，算的是到调用返回的时间。HTTP 调用的对象是本机的 HTTP 服务器；服务器那一行从启动 curl 客户端算起，`fs.watch()` 那一行从写入文件算起，信号由另一个进程发出。线程池繁忙时，慢的调用单次大约在 340 到 520 ms 之间完成，也就是第一个 `crypto.pbkdf2()` 空出线程之后。每个 `crypto.pbkdf2()` 调用都是 150 万次迭代，各约 400 ms。*
+
+连 `localhost` 的那一行最值得注意：同样是网络调用，线程池繁忙时，换成主机名就会被拖慢。socket 本身不用线程池，但把主机名转换成地址要用：`http.get()` 用 `dns.lookup()` 解析主机名，`dns.lookup()` 调用系统的 `getaddrinfo()`，这个函数会阻塞线程，所以在线程池里执行。
+
+[Node.js 文档](https://nodejs.org/api/cli.html#uv_threadpool_sizesize)列出了会用到线程池的功能，它们共用同一组线程：
+
+- `fs` 的异步函数（文件监视除外）
+- 异步的 `crypto` 函数，例如 `crypto.pbkdf2()`、`crypto.scrypt()`、`crypto.randomBytes()`
+- `dns.lookup()`
+- `zlib` 的异步函数
+
+如果服务器同时大量做这些事，可以调大 `UV_THREADPOOL_SIZE`，效果见[第二篇](/zh-cn/blog/nodejs-thread-pool-queue/)。
+
+## 要点
+
+- 你的 JavaScript 只在一个线程上执行。等待发生在别处：socket 在操作系统里等，文件和 `dns.lookup()` 在线程池里等。耗时的 `crypto` 和 `zlib` 计算也在线程池上运行。
+- 线程池是共享的，所以它一忙，看似无关的调用也会变慢，比如读文件卡在密码哈希后面。

@@ -1,0 +1,84 @@
+---
+title: 'Why the Node.js Event Loop Runs in This Order'
+description: 'How can one thread wait for many things at once without making timers late? Follow five example jobs once around the event loop and see how libuv’s design answers.'
+pubDate: 2026-12-01
+series:
+  title: 'How Node.js Runs Your Code'
+  part: 3
+---
+
+import LoopTurn from '../../components/node/LoopTurn.astro';
+
+Part 1's [prerequisite knowledge](/blog/nodejs-where-a-call-waits/#prerequisite-knowledge) says what each phase of the event loop does. This part looks at why they come in this order.
+
+## How Does One Thread Wait for Many Things?
+
+A server may have a thousand connections open, a few timers running and a file being read, all at once. Give each of those its own waiting thread, and past some point the memory and the switching between threads cost too much. Node.js runs your JavaScript on one main thread, so it has to answer two questions: where and for how long does it wait? And how does every job get its turn?
+
+## What the Main Thread Does
+
+All your JavaScript runs on the main thread. When you call `setTimeout()` or `fs.readFile()`, the main thread does not stop and wait; it runs your next line:
+
+```js
+console.log('A');
+setTimeout(() => console.log('C'), 100);
+console.log('B');
+```
+
+This prints A and B, then C about 100 ms later. Once the main script has run, the main thread keeps running the event loop until nothing is left to wait for. One turn looks roughly like this:
+
+```text
+while (true) {
+  timers   run the callbacks of due timers
+           if nothing is left to wait for, stop
+  pending  run I/O callbacks that libuv put off
+  poll     wait for I/O (how long: see the next section)
+  poll     run the callbacks of finished I/O
+  check    run setImmediate() callbacks
+  close    run close callbacks
+}
+```
+
+Work that would block a thread, such as reading a file, goes to the thread pool. For `fs.readFile(path, cb)`, the two kinds of thread split the work like this:
+
+| Main thread | Thread pool |
+|---|---|
+| Runs `fs.readFile()`, then the next line | Receives the read |
+| The main script has finished; waits in poll | Reads the file, waiting for the disk |
+| Is woken up and runs `cb` in poll | Finishes and wakes the main thread |
+
+The two kinds of thread hand work over through two queues:
+
+- Handing work over: pool threads sleep while they have nothing to do. The main thread puts the read in the pool's shared queue of jobs to do and wakes one sleeping thread, which takes the job from the queue and runs it. If all four threads are busy, the job waits in the queue, which is why a file read was slowed by `crypto.pbkdf2()` in [part 1](/blog/nodejs-where-a-call-waits/).
+- Handing the result back: when that thread finishes, it puts the job in the event loop's queue of finished work and wakes the main thread waiting in poll. The main thread takes the job from that queue and runs `cb`.
+
+The pool thread waits for the disk, so the main thread does not have to. Sockets skip the pool: when data arrives, the operating system wakes the main thread waiting in poll directly.
+
+## It Waits Only in poll, and Works Out How Long First
+
+The [libuv documentation](https://docs.libuv.org/en/v1.x/design.html#the-i-o-loop) says that in each turn the loop blocks for I/O in one place only, the poll phase (an epoll call on Linux, kqueue on macOS). Before it enters poll, it works out how long to block, by these rules:
+
+- There is already something to do, or something is being closed: no wait. While a `setImmediate()` is queued, Node.js turns on libuv's idle hook (an internal step just before poll), which counts as something to do.
+- There is a timer: wait at most until the nearest one is due.
+- Only I/O is left to wait for, such as an open server: wait with no limit.
+- Nothing is left: no wait, and the loop ends after this turn.
+
+That means the thread never sleeps while there is work, never oversleeps a timer, and when it is only waiting for I/O it sleeps without using the CPU. The other phases sit just before or just after this one waiting point: timers comes before it, because only after running the due timers does the loop know how long it may sleep; check comes straight after, for work that should run once this batch of I/O is handled.
+
+In the diagram, first go once around with “What each phase is for”, then pick an example job and follow it: which phase runs its callback, and how long poll waits for it. The numbers come from my laptop with Node.js 24.19 on macOS; the diagram replays what was measured and does not run Node.js in your browser.
+
+<LoopTurn locale="en" />
+
+## Why I/O Is Never Starved
+
+Each phase runs only the work that was queued when the phase began. The libuv documentation gives timers as the example: the loop updates its idea of “now” once per turn, so a timer that becomes due while timers are running waits for the next turn. Node.js’s `setImmediate()` works the same way: if a `setImmediate()` callback calls `setImmediate()` again, the new callback waits for the next turn.
+
+That means as long as every callback finishes, each phase has a limited amount of work, so every turn reaches poll, and finished I/O is handled by the next poll at the latest. Reaching poll is not the same as reaching it soon, though: one slow callback makes everything else wait, as [part 5](/blog/nodejs-slow-code-blocks-everything/) shows.
+
+The exceptions are `process.nextTick()` and promise callbacks. They belong to no phase: after every callback, Node.js empties their queues, including anything added while emptying them. So code that keeps adding nextTick callbacks stops the loop from ever reaching poll, and I/O waits. The next part steps through a program to show which of these runs first.
+
+## Key Points
+
+- poll is the only place the event loop stops and waits. How long is worked out before it enters: no wait if there is work, until the timer if there is one, and with no limit if only I/O is left.
+- Timer callbacks run in timers, I/O callbacks in poll, `setImmediate()` in check, and `'close'` events in close.
+- Each phase runs only the work queued when it began, so every turn reaches poll; `process.nextTick()` and promises are the exception.

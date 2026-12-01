@@ -1,0 +1,284 @@
+---
+import './diagram.css';
+import type { Locale } from '../../i18n/locales';
+import { NODE_DIAGRAM_TEXT } from './strings';
+import StepStatus from './StepStatus.astro';
+
+interface Props {
+	locale: Locale;
+}
+
+const { locale } = Astro.props;
+const { common, callPath: text } = NODE_DIAGRAM_TEXT[locale];
+const POOL_THREADS = 4;
+/** The job that keeps the pool busy when the box is ticked. */
+const BUSY_JOB = 'pbkdf2';
+
+/**
+ * What each step highlights: the boxes (js, api, loop, pool, os), the job on the first pool thread,
+ * and, with a busy pool, the one step where that job waits for a thread. The words, including each
+ * call's name in the list, are in strings.ts.
+ */
+interface Shape {
+	active: string[];
+	slot?: string;
+	waits?: true;
+}
+const SCENARIOS: { id: string; steps: Shape[] }[] = [
+	{
+		id: 'file',
+		steps: [
+			{ active: ['js'] },
+			{ active: ['api'] },
+			{ active: ['pool'], slot: 'read', waits: true },
+			{ active: ['pool', 'loop'], slot: 'read' },
+			{ active: ['loop', 'js'] },
+		],
+	},
+	{ id: 'ip', steps: [{ active: ['js'] }, { active: ['api'] }, { active: ['os'] }, { active: ['os', 'loop'] }, { active: ['loop', 'js'] }] },
+	{
+		id: 'name',
+		steps: [
+			{ active: ['js'] },
+			{ active: ['api', 'pool'], slot: 'dns', waits: true },
+			{ active: ['pool', 'os'], slot: 'dns' },
+			{ active: ['os', 'loop'] },
+			{ active: ['loop', 'js'] },
+		],
+	},
+	{ id: 'server', steps: [{ active: ['js'] }, { active: ['api', 'os'] }, { active: ['os', 'loop'] }, { active: ['loop', 'js'] }] },
+	{ id: 'resolve', steps: [{ active: ['js'] }, { active: ['api'] }, { active: ['os'] }, { active: ['os', 'loop'] }, { active: ['loop', 'js'] }] },
+	{ id: 'spawn', steps: [{ active: ['js'] }, { active: ['api', 'os'] }, { active: ['os'] }, { active: ['os', 'loop'] }, { active: ['loop', 'js'] }] },
+	{ id: 'watch', steps: [{ active: ['js'] }, { active: ['api'] }, { active: ['os'] }, { active: ['os', 'loop'] }, { active: ['loop', 'js'] }] },
+	{ id: 'signal', steps: [{ active: ['js'] }, { active: ['api', 'loop'] }, { active: ['os'] }, { active: ['os', 'loop'] }, { active: ['loop', 'js'] }] },
+	{ id: 'timer', steps: [{ active: ['js'] }, { active: ['api', 'loop'] }, { active: ['loop'] }, { active: ['loop', 'js'] }] },
+	{
+		id: 'random',
+		steps: [{ active: ['js'] }, { active: ['api', 'pool'], slot: 'random', waits: true }, { active: ['pool', 'loop'], slot: 'random' }, { active: ['loop', 'js'] }],
+	},
+	{
+		id: 'gzip',
+		steps: [{ active: ['js'] }, { active: ['api', 'pool'], slot: 'gzip', waits: true }, { active: ['pool', 'loop'], slot: 'gzip' }, { active: ['loop', 'js'] }],
+	},
+	// The read and the parse never leave the main thread, so it stays lit while they run.
+	{ id: 'readSync', steps: [{ active: ['js'] }, { active: ['js', 'api'] }, { active: ['js', 'os'] }, { active: ['js'] }] },
+	{ id: 'json', steps: [{ active: ['js'] }, { active: ['js'] }] },
+];
+const scenarios = SCENARIOS.map((scenario) => {
+	const words = text.scenarios.find((candidate) => candidate.id === scenario.id);
+	if (words?.steps.length !== scenario.steps.length) throw new Error(`CallPath: ${scenario.id} needs words for every step`);
+	return { id: scenario.id, option: words.option, steps: scenario.steps.map((shape, index) => ({ ...shape, ...words.steps[index] })) };
+});
+---
+
+<figure class="nd-figure" data-nd="callpath" data-scenarios={JSON.stringify(scenarios)} data-text={JSON.stringify({ step: common.step, busyJob: BUSY_JOB })}>
+	<figcaption>{text.label}</figcaption>
+	<noscript><p class="nd-status">{common.noScript}</p></noscript>
+	<label class="nd-controls cp-pick">
+		<span class="nd-group-label">{text.scenarioLabel}</span>
+		<select class="cp-select" data-scenario autocomplete="off">
+			{scenarios.map((scenario) => <option value={scenario.id}>{scenario.option}</option>)}
+		</select>
+	</label>
+	<label class="nd-check">
+		<input type="checkbox" data-busy autocomplete="off" />
+		<span>{text.busyToggle}</span>
+	</label>
+
+	<!-- The buttons sit above everything whose height changes, so they stay under the reader's finger,
+	     and stick to the top of the screen with the step text while the reader scrolls to what changed. -->
+	<div class="nd-bar">
+		<div class="nd-controls">
+			<button type="button" class="nd-btn" data-back>{common.back}</button>
+			<button type="button" class="nd-btn nd-primary" data-next>{common.next}</button>
+			<span class="nd-spacer"></span>
+			<button type="button" class="nd-btn" data-reset>{common.reset}</button>
+		</div>
+		<StepStatus groups={Object.fromEntries(scenarios.map((scenario) => [scenario.id, scenario.steps.flatMap((step) => (step.busy ? [step.text, step.busy] : step.text))]))} />
+	</div>
+
+	<div class="cp-stack">
+		<div class="nd-box" data-box="js">
+			<div class="nd-box-title">{text.boxes.js}</div>
+			<div class="nd-box-sub">{text.boxes.jsSub}</div>
+		</div>
+		<div class="nd-box" data-box="api">
+			<div class="nd-box-title">{text.boxes.api}</div>
+			<div class="nd-box-sub">{text.boxes.apiSub}</div>
+		</div>
+		<div class="nd-box" data-box="loop">
+			<div class="nd-box-title">{text.boxes.loop}</div>
+			<div class="nd-box-sub">{text.boxes.loopSub}</div>
+		</div>
+		<div class="cp-row">
+			<div class="nd-box" data-box="pool">
+				<div class="nd-box-title">{text.boxes.pool}</div>
+				<div class="nd-box-sub">{text.boxes.poolSub}</div>
+				<div class="cp-slots">
+					{Array.from({ length: POOL_THREADS }, () => <div class="cp-slot" />)}
+				</div>
+				<div class="cp-waiting" hidden>
+					<span class="cp-waiting-job"></span>
+					<span class="nd-box-sub">{text.waiting}</span>
+				</div>
+			</div>
+			<div class="nd-box" data-box="os">
+				<div class="nd-box-title">{text.boxes.os}</div>
+				<div class="nd-box-sub">{text.boxes.osSub}</div>
+			</div>
+		</div>
+	</div>
+</figure>
+
+<style>
+	/* The list holds a dozen calls; on a phone it drops below its label and takes the whole row. */
+	.cp-pick .cp-select {
+		flex: 1 1 18em;
+	}
+	/* At least 16px, or iOS zooms the page when the list opens. */
+	.cp-select {
+		min-width: 0;
+		max-width: 100%;
+		min-height: 36px;
+		padding: 0.3em 0.6em;
+		border: 1px solid rgb(var(--gray-light));
+		border-radius: 8px;
+		background: var(--bg);
+		color: rgb(var(--black));
+		font-size: max(16px, 1em);
+	}
+	.cp-stack {
+		display: flex;
+		flex-direction: column;
+		gap: 0.4em;
+		margin-top: 1em;
+	}
+	/* Each layer has its own color: a stripe always, a glow when the step is in it. */
+	.nd-box[data-box] {
+		border-left: 5px solid var(--nd-role);
+	}
+	[data-box='js'] {
+		--nd-role: var(--nd-js);
+	}
+	[data-box='api'] {
+		--nd-role: var(--nd-api);
+	}
+	[data-box='loop'] {
+		--nd-role: var(--nd-loop);
+	}
+	[data-box='pool'] {
+		--nd-role: var(--nd-pool);
+	}
+	[data-box='os'] {
+		--nd-role: var(--nd-os);
+	}
+	.cp-row {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.75em;
+	}
+	.cp-slots {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 0.3em;
+		margin-top: 0.4em;
+	}
+	.cp-slot {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		min-height: 2em;
+		border: 1px dashed rgb(var(--gray-light));
+		border-radius: 6px;
+	}
+	/* Chips are added by the script, so they need :global. */
+	.cp-slot :global(.nd-chip) {
+		padding: 0.05em 0.35em;
+		font-size: 0.75em;
+	}
+	/* A job running on a thread is orange, as in the thread-pool diagram; waiting, it is blue. */
+	.cp-slot :global(.nd-chip:not(.is-muted)) {
+		--nd-chip: var(--nd-pool);
+	}
+	/* pbkdf2 is in the way, so it is gray, but it is running on the thread, so it has the pool's outline. */
+	.cp-slot :global(.nd-chip.is-muted) {
+		box-shadow: inset 0 0 0 2px var(--nd-pool);
+	}
+	/* Without this, display: flex would override the hidden attribute. */
+	.cp-waiting[hidden] {
+		display: none;
+	}
+	/* Tall enough for the job's chip, so the row keeps one height whether or not the job is in it. */
+	.cp-waiting {
+		min-height: 1.55em;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4em;
+		margin-top: 0.5em;
+	}
+	@media (max-width: 520px) {
+		.cp-row {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+</style>
+
+<script>
+	import { setChips, showGroup, wireStepper } from './diagram';
+	import type { CallStepText } from './strings';
+
+	interface Step extends CallStepText {
+		active: string[];
+		slot?: string;
+		waits?: true;
+	}
+
+	for (const root of document.querySelectorAll<HTMLElement>('[data-nd="callpath"]')) {
+		const scenarios = JSON.parse(root.dataset.scenarios!) as { id: string; steps: Step[] }[];
+		const { step: stepLabel, busyJob } = JSON.parse(root.dataset.text!) as { step: string; busyJob: string };
+		const picker = root.querySelector<HTMLSelectElement>('[data-scenario]')!;
+		const busyInput = root.querySelector<HTMLInputElement>('[data-busy]')!;
+		const boxes = [...root.querySelectorAll<HTMLElement>('[data-box]')];
+		const slots = [...root.querySelectorAll<HTMLElement>('.cp-slot')];
+		const waiting = root.querySelector<HTMLElement>('.cp-waiting')!;
+		const waitingJob = root.querySelector<HTMLElement>('.cp-waiting-job')!;
+		const status = root.querySelector<HTMLElement>('[data-step-text]')!;
+		// Safari puts back the list's choice after Back even with autocomplete="off", so start from what it shows.
+		let scenario = scenarios.find((candidate) => candidate.id === picker.value) ?? scenarios[0];
+		showGroup(root, scenario.id);
+
+		const render = (index: number) => {
+			const step = scenario.steps[index];
+			const busy = busyInput.checked;
+			for (const box of boxes) box.classList.toggle('is-active', step.active.includes(box.dataset.box!));
+
+			// With a busy pool, thread 1 runs pbkdf2 until the waiting step; after it, that pbkdf2 has
+			// finished and the thread is free for the call's own job.
+			const waitIndex = scenario.steps.findIndex((candidate) => candidate.waits);
+			const waits = busy && index === waitIndex;
+			const firstThreadBusy = busy && (waitIndex === -1 || index <= waitIndex);
+			const show = (target: HTMLElement, label: string | false, muted = false) => setChips(target, label ? [label] : [], '', muted);
+			slots.forEach((slot, slotIndex) => {
+				if (slotIndex > 0) show(slot, busy && busyJob, true);
+				else if (step.slot && !waits) show(slot, step.slot);
+				else show(slot, firstThreadBusy && busyJob, true);
+			});
+			// While the pool is busy the waiting row keeps its space, so the boxes below do not jump when the
+			// reader steps or picks another call; it shows only at the step where the job waits.
+			waiting.hidden = !busy;
+			waiting.style.visibility = waits ? '' : 'hidden';
+			show(waitingJob, waits && step.slot!);
+			status.textContent = busy && step.busy ? step.busy : step.text;
+		};
+
+		const stepper = wireStepper(root, { stepLabel, count: () => scenario.steps.length, render });
+
+		picker.addEventListener('change', () => {
+			scenario = scenarios.find((candidate) => candidate.id === picker.value)!;
+			showGroup(root, scenario.id);
+			stepper.go(0);
+		});
+		busyInput.addEventListener('change', stepper.refresh);
+	}
+</script>

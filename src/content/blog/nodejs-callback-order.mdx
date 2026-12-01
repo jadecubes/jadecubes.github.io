@@ -1,0 +1,36 @@
+---
+title: 'The Order Node.js Callbacks Run In'
+description: 'Which runs first: process.nextTick(), a promise, setImmediate() or setTimeout(…, 0)? Step through a program that uses all four, then see what 200 runs printed.'
+pubDate: 2026-12-01
+series:
+  title: 'How Node.js Runs Your Code'
+  part: 4
+---
+
+import EventLoop from '../../components/node/EventLoop.astro';
+
+The terms are explained in part 1's [prerequisite knowledge](/blog/nodejs-where-a-call-waits/#prerequisite-knowledge), and the order of the event loop's phases in the [previous part](/blog/nodejs-event-loop-phases/). The numbers come from my laptop with Node.js 24.19 on macOS; the diagram steps through the program's measured order and does not run Node.js in your browser.
+
+## Four Ways to Run Something Later
+
+JavaScript code can ask for a callback to run later in four ways. They differ in how soon the callback runs, and in what is allowed to run before it. In the order they run:
+
+1. `process.nextTick()` runs **as soon as the current code finishes**, before anything else, even I/O that has already finished. It exists only in Node.js and is older than promises. A function can return first and still act before the event loop moves on, for example to emit an event after the caller has attached its listener.
+2. `.then()` and `await` run **right after the nextTick queue is empty**. This is standard JavaScript and works the same in browsers. Every `await` continues this way, so any `async` function uses it.
+3. `setImmediate()` runs **in the check phase, after the loop has handled finished I/O**. It lets I/O go first: split long work into pieces with it, and the server can still answer requests in between.
+4. `setTimeout(…, 0)` runs **in the timers phase, at least 1 ms later**. It exists in browsers too, for running something after a delay, and the delay is only a minimum.
+
+The names mislead: `nextTick` runs before `setImmediate`, and the [Node.js guide](https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick) admits the names should be swapped. In practice, `await` gives you promise callbacks without asking; to put work off, use `setImmediate()`, which the guide recommends.
+
+<EventLoop locale="en" />
+
+I ran the program 200 times, and every run printed `callback`, `nextTick`, `promise`, `immediate`, `timeout`.
+
+Move the same lines out of the `readFile()` callback, into the main script, and the order is no longer fixed. In 200 runs, `immediate` printed before `timeout` 164 times and after it 36 times. A delay of 0 [is treated as 1 ms](https://nodejs.org/api/timers.html), and when the event loop starts its first turn, that millisecond may or may not have passed yet, depending on how long startup took. Inside an I/O callback the loop is already past the timers phase, so the check phase always comes first. The `nextTick` and `promise` lines kept their place in every run.
+
+That is for a CommonJS script like this one. In an ES module (an `.mjs` file, or a package with `"type": "module"`), the main script itself runs inside a microtask, and the microtask queue is emptied before the nextTick queue, so in the main script `promise` prints before `nextTick`. Inside the `readFile()` callback the order stays as above.
+
+## Key Points
+
+- After each callback, the nextTick queue runs first, then promises, and only then the next callback.
+- Do not rely on the order of `setTimeout(…, 0)` and `setImmediate()` in the main script.

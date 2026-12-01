@@ -167,6 +167,13 @@ td {
 th {
 	background: var(--surface);
 }
+/* Narrow phones: tighter cells, so a three-column table fits without scrolling the page sideways. */
+@media (max-width: 360px) {
+	th,
+	td {
+		padding: 0.5em;
+	}
+}
 img {
 	max-width: 100%;
 	height: auto;

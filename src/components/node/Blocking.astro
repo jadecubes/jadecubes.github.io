@@ -1,0 +1,262 @@
+---
+import './diagram.css';
+import type { Locale } from '../../i18n/locales';
+import { NODE_DIAGRAM_TEXT } from './strings';
+
+interface Props {
+	locale: Locale;
+}
+
+const { locale } = Astro.props;
+const { common, blocking: text } = NODE_DIAGRAM_TEXT[locale];
+
+/** Measured: a 100 ms setInterval, stopped at 1300 ms, with and without a 600 ms loop at 250 ms. */
+const SPAN_MS = 1300;
+const RUNS = {
+	off: { ticks: [101, 203, 304, 405, 505, 606, 706, 807, 908, 1007, 1108, 1209], summary: text.summaryOff },
+	on: { ticks: [100, 201, 851, 952, 1052, 1154, 1255], summary: text.summaryOn, busy: [251, 851], gap: [201, 851] },
+};
+const at = (ms: number) => `${(ms / SPAN_MS) * 100}%`;
+const width = ([from, to]: number[]) => `${((to - from) / SPAN_MS) * 100}%`;
+/** On the run with the loop, hollow dots mark when the runs that fell during the loop happened without it. */
+const missed = RUNS.off.ticks.filter((ms) => ms > RUNS.on.busy[0] && ms < RUNS.on.busy[1]);
+---
+
+<figure class="nd-figure" data-nd="blocking" data-span={SPAN_MS}>
+	<figcaption>{text.label}</figcaption>
+	<noscript><p class="nd-status">{common.noScript}</p></noscript>
+	<label class="nd-check">
+		<input type="checkbox" data-toggle autocomplete="off" />
+		<span>{text.toggle}</span>
+	</label>
+	<!-- Above the chart and summary, so the button does not move when the summary appears. -->
+	<!-- With reduced motion the chart is already complete, so there is nothing to play. -->
+	<div class="nd-controls bl-play">
+		<button type="button" class="nd-btn nd-primary" data-play>{common.play}</button>
+	</div>
+
+	<div class="bl-chart">
+		{
+			(['off', 'on'] as const).map((key) => (
+				<div class="bl-track" data-run={key} hidden={key === 'on'}>
+					{RUNS[key].busy && (
+						<div class="bl-busy" data-from={RUNS[key].busy[0]} data-to={RUNS[key].busy[1]} style={`left: ${at(RUNS[key].busy[0])}; width: ${width(RUNS[key].busy)}`}>
+							<span>{text.busy}</span>
+						</div>
+					)}
+					{RUNS[key].gap && (
+						<div class="bl-gap" data-from={RUNS[key].gap[0]} data-to={RUNS[key].gap[1]} style={`left: ${at(RUNS[key].gap[0])}; width: ${width(RUNS[key].gap)}`}>
+							<span>{text.gap}</span>
+						</div>
+					)}
+					{key === 'on' && missed.map((ms) => <span class="bl-tick is-missed" data-ms={ms} style={`left: ${at(ms)}`} title={`${ms} ms`} />)}
+					{RUNS[key].ticks.map((ms) => (
+						<span class="bl-tick" data-ms={ms} style={`left: ${at(ms)}`} title={`${ms} ms`} />
+					))}
+					<span class="bl-playhead" aria-hidden="true" />
+				</div>
+			))
+		}
+		<div class="bl-axis" aria-hidden="true">
+			{[0, 500, 1000].map((ms) => <span style={`left: ${at(ms)}`}>{ms}</span>)}
+		</div>
+		<div class="nd-group-label bl-axis-title">{text.axis}</div>
+		<div class="nd-group-label bl-axis-title" data-legend hidden>{text.missed}</div>
+	</div>
+
+	<p class="nd-status" aria-live="polite" data-summary data-summary-off={RUNS.off.summary} data-summary-on={RUNS.on.summary}>{RUNS.off.summary}</p>
+</figure>
+
+<style>
+	.bl-chart {
+		margin-top: 1em;
+	}
+	.bl-track {
+		position: relative;
+		height: 5.5em;
+		border-bottom: 2px solid rgb(var(--gray));
+	}
+	.bl-busy {
+		position: absolute;
+		bottom: 0;
+		height: 2.2em;
+		background: repeating-linear-gradient(
+			135deg,
+			color-mix(in srgb, var(--nd-js) 55%, transparent) 0 6px,
+			color-mix(in srgb, var(--nd-js) 20%, transparent) 6px 12px
+		);
+		/* The main thread's color: the loop is your own JavaScript keeping that thread busy. */
+		border: 2px solid var(--nd-js);
+		border-bottom: none;
+		border-radius: 6px 6px 0 0;
+		text-align: center;
+		font-size: 0.85em;
+		line-height: 2.2em;
+		white-space: nowrap;
+		overflow: hidden;
+	}
+	/* A plain backing keeps the label readable over the stripes. */
+	.bl-busy span {
+		padding: 0.1em 0.4em;
+		border-radius: 4px;
+		background: var(--bg);
+	}
+	/* The light theme's yellow is too pale on white for a border alone. */
+	:global(:root[data-theme='light']) .bl-busy {
+		border-color: color-mix(in srgb, var(--nd-js) 65%, black);
+	}
+	.bl-gap {
+		position: absolute;
+		top: 0.2em;
+		height: 1.6em;
+		border: 2px solid rgb(var(--gray));
+		border-bottom: none;
+		border-radius: 6px 6px 0 0;
+		color: rgb(var(--black));
+		text-align: center;
+		font-size: 0.85em;
+		font-weight: 700;
+		line-height: 1.4em;
+		white-space: nowrap;
+	}
+	.bl-tick {
+		position: absolute;
+		bottom: -7px;
+		width: 12px;
+		height: 12px;
+		margin-left: -6px;
+		border-radius: 50%;
+		background: var(--nd-blue);
+		box-shadow: 0 0 10px color-mix(in srgb, var(--nd-blue) 70%, transparent);
+		transition:
+			opacity 0.2s ease,
+			transform 0.2s ease;
+	}
+	.bl-tick.is-missed {
+		box-sizing: border-box;
+		border: 2px solid var(--nd-blue);
+		background: var(--bg);
+		box-shadow: none;
+	}
+	.bl-tick.is-hidden {
+		opacity: 0;
+		transform: scale(0.3);
+	}
+	.bl-playhead {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 0;
+		width: 2px;
+		background: rgb(var(--black));
+		opacity: 0;
+	}
+	.bl-track.is-playing .bl-playhead {
+		opacity: 1;
+	}
+	.bl-axis {
+		position: relative;
+		height: 1.6em;
+		margin-top: 0.5em;
+		color: rgb(var(--gray));
+		font-size: 0.8em;
+	}
+	.bl-axis span {
+		position: absolute;
+		transform: translateX(-50%);
+	}
+	.bl-axis span:first-child {
+		transform: none;
+	}
+	/* Smaller dots on a phone, so the hollow 807 ms dot and the late 851 ms run do not merge. */
+	@media (max-width: 520px) {
+		.bl-tick {
+			bottom: -5.5px;
+			width: 9px;
+			height: 9px;
+			margin-left: -4.5px;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.bl-play {
+			display: none;
+		}
+	}
+	.bl-axis-title {
+		text-align: center;
+		font-size: 0.85em;
+	}
+</style>
+
+<script>
+	/** Real milliseconds per simulated millisecond while playing. */
+	const SLOW_DOWN = 3;
+
+	for (const root of document.querySelectorAll<HTMLElement>('[data-nd="blocking"]')) {
+		const span = Number(root.dataset.span);
+		const toggle = root.querySelector<HTMLInputElement>('[data-toggle]')!;
+		const play = root.querySelector<HTMLButtonElement>('[data-play]')!;
+		const status = root.querySelector<HTMLElement>('[data-summary]')!;
+		const tracks = [...root.querySelectorAll<HTMLElement>('.bl-track')];
+		const legend = root.querySelector<HTMLElement>('[data-legend]')!;
+		let frame: number | undefined;
+
+		const current = () => tracks.find((track) => !track.hidden)!;
+		const summary = () => (toggle.checked ? status.dataset.summaryOn : status.dataset.summaryOff) ?? '';
+
+		/** Show the run as it is at time t; t at the end shows everything. */
+		const draw = (t: number) => {
+			const track = current();
+			for (const tick of track.querySelectorAll<HTMLElement>('.bl-tick')) {
+				tick.classList.toggle('is-hidden', Number(tick.dataset.ms) > t);
+			}
+			// The busy block grows while the playhead is inside it; the gap label appears once it ends.
+			const busy = track.querySelector<HTMLElement>('.bl-busy');
+			if (busy) {
+				const from = Number(busy.dataset.from);
+				const to = Number(busy.dataset.to);
+				busy.style.visibility = t >= from ? 'visible' : 'hidden';
+				busy.style.width = `${((Math.min(t, to) - from) / span) * 100}%`;
+			}
+			const gap = track.querySelector<HTMLElement>('.bl-gap');
+			if (gap) gap.style.visibility = t >= Number(gap.dataset.to) ? 'visible' : 'hidden';
+			// The summary describes the whole run, so it stays invisible, keeping its space, until the playhead
+			// has drawn it. Setting the text again makes screen readers announce it when it appears.
+			if (t >= span && status.style.visibility === 'hidden') status.textContent = summary();
+			status.style.visibility = t < span ? 'hidden' : '';
+			track.querySelector<HTMLElement>('.bl-playhead')!.style.left = `${(t / span) * 100}%`;
+		};
+
+		const stop = () => {
+			if (frame !== undefined) cancelAnimationFrame(frame);
+			frame = undefined;
+			for (const track of tracks) track.classList.remove('is-playing');
+			draw(span);
+		};
+
+		toggle.addEventListener('change', () => {
+			const on = toggle.checked;
+			for (const track of tracks) track.hidden = track.dataset.run !== (on ? 'on' : 'off');
+			legend.hidden = !on;
+			status.textContent = summary();
+			stop();
+		});
+
+		// Play stays enabled, so keyboard focus is never lost; pressing it again starts the replay over.
+		play.addEventListener('click', () => {
+			if (frame !== undefined) cancelAnimationFrame(frame);
+			const track = current();
+			track.classList.add('is-playing');
+			const began = performance.now();
+			const tick = (now: number) => {
+				const t = Math.min((now - began) / SLOW_DOWN, span);
+				draw(t);
+				if (t < span) frame = requestAnimationFrame(tick);
+				else stop();
+			};
+			frame = requestAnimationFrame(tick);
+		});
+
+		draw(span);
+	}
+</script>

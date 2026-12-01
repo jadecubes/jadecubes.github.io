@@ -16,6 +16,8 @@ const blog = defineCollection({
 			heroImage: z.optional(image()),
 			// Shown in link previews when the post is shared. Not displayed on the page.
 			socialImage: z.optional(image()),
+			// Posts with the same series title are listed together on each of their pages, in part order.
+			series: z.optional(z.object({ title: z.string(), part: z.number().int().positive() })),
 		}),
 });
 
