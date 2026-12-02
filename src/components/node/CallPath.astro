@@ -74,9 +74,9 @@ const scenarios = SCENARIOS.map((scenario) => {
 <figure class="nd-figure" data-nd="callpath" data-scenarios={JSON.stringify(scenarios)} data-text={JSON.stringify({ step: common.step, busyJob: BUSY_JOB })}>
 	<figcaption>{text.label}</figcaption>
 	<noscript><p class="nd-status">{common.noScript}</p></noscript>
-	<label class="nd-controls cp-pick">
+	<label class="nd-controls">
 		<span class="nd-group-label">{text.scenarioLabel}</span>
-		<select class="cp-select" data-scenario autocomplete="off">
+		<select class="nd-select" data-scenario autocomplete="off">
 			{scenarios.map((scenario) => <option value={scenario.id}>{scenario.option}</option>)}
 		</select>
 	</label>
@@ -131,22 +131,6 @@ const scenarios = SCENARIOS.map((scenario) => {
 </figure>
 
 <style>
-	/* The list holds a dozen calls; on a phone it drops below its label and takes the whole row. */
-	.cp-pick .cp-select {
-		flex: 1 1 18em;
-	}
-	/* At least 16px, or iOS zooms the page when the list opens. */
-	.cp-select {
-		min-width: 0;
-		max-width: 100%;
-		min-height: 36px;
-		padding: 0.3em 0.6em;
-		border: 1px solid rgb(var(--gray-light));
-		border-radius: 8px;
-		background: var(--bg);
-		color: rgb(var(--black));
-		font-size: max(16px, 1em);
-	}
 	.cp-stack {
 		display: flex;
 		flex-direction: column;

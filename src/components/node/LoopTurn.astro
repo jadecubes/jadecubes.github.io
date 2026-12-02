@@ -68,16 +68,12 @@ const poll = nodes[PHASES.indexOf('poll')];
 <figure class="nd-figure" data-nd="loopturn" data-config={JSON.stringify({ examples, stepLabel: common.step })}>
 	<figcaption>{text.label}</figcaption>
 	<noscript><p class="nd-status">{common.noScript}</p></noscript>
-	<div class="nd-controls" role="group" aria-label={text.exampleLabel}>
+	<label class="nd-controls">
 		<span class="nd-group-label">{text.exampleLabel}</span>
-		{
-			LOOP_EXAMPLES.map((id, index) => (
-				<button type="button" class="nd-btn" data-example={id} aria-pressed={index === 0 ? 'true' : 'false'}>
-					{id === 'phases' ? text.examples[id].option : <code>{text.examples[id].option}</code>}
-				</button>
-			))
-		}
-	</div>
+		<select class="nd-select" data-example autocomplete="off">
+			{LOOP_EXAMPLES.map((id) => <option value={id}>{text.examples[id].option}</option>)}
+		</select>
+	</label>
 
 	<!-- The buttons sit above everything whose height changes, so they stay under the reader's finger,
 	     and stick to the top of the screen with the step text while the reader scrolls to what changed. -->
@@ -213,8 +209,10 @@ const poll = nodes[PHASES.indexOf('poll')];
 		const stepText = root.querySelector<HTMLElement>('[data-step-text]')!;
 		const centerLabel = root.querySelector<SVGTextElement>('[data-center-label]')!;
 		const centerValue = root.querySelector<SVGTextElement>('[data-center-value]')!;
-		const exampleButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-example]')];
-		let example = config.examples[exampleButtons[0].dataset.example!];
+		const picker = root.querySelector<HTMLSelectElement>('[data-example]')!;
+		// Safari puts back the list's choice after Back even with autocomplete="off", so start from what it shows.
+		let example = config.examples[picker.value];
+		showGroup(root, picker.value);
 
 		const stepper = wireStepper(root, {
 			stepLabel: config.stepLabel,
@@ -230,12 +228,10 @@ const poll = nodes[PHASES.indexOf('poll')];
 			},
 		});
 
-		for (const button of exampleButtons)
-			button.addEventListener('click', () => {
-				for (const other of exampleButtons) other.setAttribute('aria-pressed', String(other === button));
-				example = config.examples[button.dataset.example!];
-				showGroup(root, button.dataset.example!);
-				stepper.go(0);
-			});
+		picker.addEventListener('change', () => {
+			example = config.examples[picker.value];
+			showGroup(root, picker.value);
+			stepper.go(0);
+		});
 	}
 </script>

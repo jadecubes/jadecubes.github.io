@@ -68,6 +68,20 @@
 :root:not(.js) .nd-figure > :not(figcaption, noscript) {
 	display: none;
 }
+/* A list of calls or examples; on a phone it drops below its label and takes the whole row.
+   At least 16px, or iOS zooms the page when the list opens. */
+.nd-select {
+	flex: 1 1 18em;
+	min-width: 0;
+	max-width: 100%;
+	min-height: 36px;
+	padding: 0.3em 0.6em;
+	border: 1px solid rgb(var(--gray-light));
+	border-radius: 8px;
+	background: var(--bg);
+	color: rgb(var(--black));
+	font-size: max(16px, 1em);
+}
 .nd-controls .nd-spacer {
 	flex: 1;
 }

@@ -343,7 +343,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			label: 'One turn of the event loop, and the jobs that land in each phase',
 			ringLabel: 'The event loop as a ring: timers, pending, idle/prepare, poll, check and close, then timers again. poll has a dashed outline.',
 			legend: 'Dashed outline: poll is the only phase that can stop and wait. The other phases run what is ready and move on. When the dashes turn pink, the main thread is asleep. A faded arrow after timers: nothing is left, so the loop stops there.',
-			exampleLabel: 'Example:',
+			exampleLabel: 'Example',
 			phasesCenter: 'This phase runs',
 			jobCenter: 'The job now',
 			examples: {
@@ -359,7 +359,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				timer: {
-					option: 'setTimeout(cb, 100)',
+					option: 'Wait for a time: setTimeout(cb, 100)',
 					steps: [
 						{ text: 'The main script calls setTimeout(cb, 100). libuv notes the timer and when it is due; the callback does not run yet, and the main script carries on to its end.', value: 'due in 100 ms' },
 						{ text: 'First turn: the timer is not due, so timers has nothing to run. pending and idle/prepare have nothing for this job either.', value: 'not due yet' },
@@ -368,7 +368,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				file: {
-					option: 'fs.readFile(path, cb)',
+					option: 'Read a file: fs.readFile(path, cb)',
 					steps: [
 						{ text: 'The main script calls fs.readFile(). Reading a file would block the thread, so Node.js hands it to the thread pool from part 2, and the main thread carries on.', value: 'in the thread pool' },
 						{ text: 'timers, pending and idle/prepare have nothing to do. The file is not read yet and there is no timer, so poll has no time limit: it sleeps until the thread pool says the work is done.', value: 'poll waits for the read' },
@@ -376,7 +376,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				server: {
-					option: 'http.createServer(cb)',
+					option: 'Serve HTTP: http.createServer(cb)',
 					steps: [
 						{ text: 'The main script starts a server. Node.js gives the listening socket to the operating system (kqueue on macOS) to watch, so no thread has to sit and wait for it.', value: 'with the OS' },
 						{ text: 'No timer and nothing else to do: poll waits with no time limit. An idle server sits here without using the CPU.', value: 'poll waits for a request' },
@@ -385,7 +385,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				immediate: {
-					option: 'setImmediate(cb)',
+					option: 'Run after I/O: setImmediate(cb)',
 					steps: [
 						{ text: 'The main script calls setImmediate(). The callback joins the check queue, and Node.js turns on its idle hook.', value: 'in the check queue' },
 						{ text: 'The idle hook does nothing itself. It is there because libuv never lets poll wait while an idle hook is on.', value: 'idle hook on' },
@@ -394,7 +394,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				close: {
-					option: 'socket.destroy()',
+					option: 'Close a socket: socket.destroy()',
 					steps: [
 						{ text: 'An I/O callback in poll, here the one for a new connection, calls socket.destroy(). libuv stops watching the socket at once, but its memory cannot be freed yet.', value: 'closing' },
 						{ text: 'check runs a setImmediate() queued in the same callback. Measured: it ran before the \'close\' event, in all 5 runs.', value: 'still closing' },
@@ -675,7 +675,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			label: '事件迴圈的一輪，以及各種工作落在哪個階段',
 			ringLabel: '事件迴圈畫成一個圈：timers、pending、idle/prepare、poll、check、close，再回到 timers。poll 外面有一圈虛線。',
 			legend: '虛線框：poll 是唯一會停下來等的階段，其他階段只執行已準備好的事，做完就往下走。虛線變粉紅時，主執行緒正在睡。timers 之後的箭頭變淡：什麼都不剩，事件迴圈就停在那裡。',
-			exampleLabel: '範例：',
+			exampleLabel: '範例',
 			phasesCenter: '這個階段執行',
 			jobCenter: '這個工作現在',
 			examples: {
@@ -691,7 +691,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				timer: {
-					option: 'setTimeout(cb, 100)',
+					option: '計時：setTimeout(cb, 100)',
 					steps: [
 						{ text: '主程式呼叫 setTimeout(cb, 100)。libuv 記下這個計時器和它的到期時間；callback 還不執行，主程式繼續跑完。', value: '100 ms 後到期' },
 						{ text: '第一輪：計時器還沒到期，timers 沒有東西可執行。pending、idle/prepare 也沒有這個工作的事。', value: '還沒到期' },
@@ -700,7 +700,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				file: {
-					option: 'fs.readFile(path, cb)',
+					option: '讀檔：fs.readFile(path, cb)',
 					steps: [
 						{ text: '主程式呼叫 fs.readFile()。讀檔會卡住執行緒，所以 Node.js 把它交給第二篇的執行緒池，主執行緒繼續往下。', value: '在執行緒池' },
 						{ text: 'timers、pending、idle/prepare 都沒事。檔案還沒讀完，也沒有計時器，所以 poll 沒有時間上限，一直睡到執行緒池通知完成。', value: 'poll 等讀完' },
@@ -708,7 +708,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				server: {
-					option: 'http.createServer(cb)',
+					option: 'HTTP 伺服器：http.createServer(cb)',
 					steps: [
 						{ text: '主程式啟動伺服器。Node.js 把監聽的 socket 交給作業系統（macOS 上是 kqueue）看著，不需要任何執行緒在旁邊等。', value: '交給作業系統' },
 						{ text: '沒有計時器，也沒有其他事：poll 沒有時間上限地等。閒置的伺服器就停在這裡，不占 CPU。', value: 'poll 等請求' },
@@ -717,7 +717,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				immediate: {
-					option: 'setImmediate(cb)',
+					option: 'I/O 之後執行：setImmediate(cb)',
 					steps: [
 						{ text: '主程式呼叫 setImmediate()。callback 排進 check 的佇列，Node.js 同時啟用 idle 鉤子。', value: '在 check 佇列' },
 						{ text: 'idle 鉤子本身什麼都不做。它存在的用處是：只要 idle 鉤子啟用中，libuv 就不讓 poll 等。', value: 'idle 鉤子啟用中' },
@@ -726,7 +726,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				close: {
-					option: 'socket.destroy()',
+					option: '關閉 socket：socket.destroy()',
 					steps: [
 						{ text: 'poll 裡的一個 I/O callback（這裡是新連線的 callback）呼叫 socket.destroy()。libuv 立刻停止看著這個 socket，但它的記憶體還不能釋放。', value: '關閉中' },
 						{ text: 'check 執行同一個 callback 裡排的 setImmediate()。實測：5 次執行中，它每次都比 \'close\' 事件早。', value: '還在關閉中' },
@@ -1007,7 +1007,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			label: '事件循环的一轮，以及各种任务落在哪个阶段',
 			ringLabel: '事件循环画成一个圈：timers、pending、idle/prepare、poll、check、close，再回到 timers。poll 外面有一圈虚线。',
 			legend: '虚线框：poll 是唯一会停下来等的阶段，其他阶段只执行已准备好的事，做完就往下走。虚线变粉红时，主线程正在睡。timers 之后的箭头变淡：什么都不剩，事件循环就停在那里。',
-			exampleLabel: '示例：',
+			exampleLabel: '示例',
 			phasesCenter: '这个阶段执行',
 			jobCenter: '这个任务现在',
 			examples: {
@@ -1023,7 +1023,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				timer: {
-					option: 'setTimeout(cb, 100)',
+					option: '计时：setTimeout(cb, 100)',
 					steps: [
 						{ text: '主脚本调用 setTimeout(cb, 100)。libuv 记下这个定时器和它的到期时间；回调还不执行，主脚本继续跑完。', value: '100 ms 后到期' },
 						{ text: '第一轮：定时器还没到期，timers 没有东西可执行。pending、idle/prepare 也没有这个任务的事。', value: '还没到期' },
@@ -1032,7 +1032,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				file: {
-					option: 'fs.readFile(path, cb)',
+					option: '读文件：fs.readFile(path, cb)',
 					steps: [
 						{ text: '主脚本调用 fs.readFile()。读文件会阻塞线程，所以 Node.js 把它交给第二篇的线程池，主线程继续往下。', value: '在线程池' },
 						{ text: 'timers、pending、idle/prepare 都没事。文件还没读完，也没有定时器，所以 poll 没有时间上限，一直睡到线程池通知完成。', value: 'poll 等读完' },
@@ -1040,7 +1040,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				server: {
-					option: 'http.createServer(cb)',
+					option: 'HTTP 服务器：http.createServer(cb)',
 					steps: [
 						{ text: '主脚本启动服务器。Node.js 把监听的 socket 交给操作系统（macOS 上是 kqueue）盯着，不需要任何线程在旁边等。', value: '交给操作系统' },
 						{ text: '没有定时器，也没有其他事：poll 没有时间上限地等。空闲的服务器就停在这里，不占用 CPU。', value: 'poll 等请求' },
@@ -1049,7 +1049,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				immediate: {
-					option: 'setImmediate(cb)',
+					option: 'I/O 之后执行：setImmediate(cb)',
 					steps: [
 						{ text: '主脚本调用 setImmediate()。回调排进 check 的队列，Node.js 同时启用 idle 钩子。', value: '在 check 队列' },
 						{ text: 'idle 钩子本身什么都不做。它存在的用处是：只要 idle 钩子处于启用状态，libuv 就不让 poll 等。', value: 'idle 钩子已启用' },
@@ -1058,7 +1058,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					],
 				},
 				close: {
-					option: 'socket.destroy()',
+					option: '关闭 socket：socket.destroy()',
 					steps: [
 						{ text: 'poll 里的一个 I/O 回调（这里是新连接的回调）调用 socket.destroy()。libuv 立刻停止盯着这个 socket，但它的内存还不能释放。', value: '关闭中' },
 						{ text: 'check 执行同一个回调里排的 setImmediate()。实测：5 次运行中，它每次都比 \'close\' 事件早。', value: '还在关闭中' },
