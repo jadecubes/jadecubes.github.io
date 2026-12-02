@@ -11,7 +11,7 @@ import CallPath from '../../../components/node/CallPath.astro';
 
 ## 摘要
 
-Node.js 只用一條執行緒執行你的 JavaScript，一個 Node.js 伺服器程式卻能同時處理許多請求。它做得到，是因為它的 I/O 函式不等結果就返回。慢的部分交給 libuv，也就是 Node.js 底層的 C 函式庫；libuv 再把工作轉給一個小型的執行緒池，或交給作業系統。工作完成後，事件迴圈再執行你的回呼（callback）。
+Node.js 只用一條執行緒（thread）執行你的 JavaScript，一個 Node.js 伺服器程式卻能同時處理許多請求。它做得到，是因為它的 I/O 函式不等結果就返回。慢的部分交給 libuv，也就是 Node.js 底層的 C 函式庫；libuv 再把工作轉給一個小型的執行緒池（thread pool），或交給作業系統。工作完成後，事件迴圈（event loop）再執行你的回呼（callback）。
 
 這個系列用五篇文章說明這套機制，每篇一張可以操作的圖。本篇看一次呼叫經過哪些層、在哪裡等待。圖裡的每個數字，都是我在自己的筆電上用 macOS 版 Node.js 24.19 實際執行測得的。這些圖重播的是經過四捨五入的測量結果，並不是在你的瀏覽器裡執行 Node.js。你測到的數字會不一樣，但規律應該相同。
 

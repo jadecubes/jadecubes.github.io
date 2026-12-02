@@ -48,7 +48,7 @@ const SCENARIOS: { id: string; steps: Shape[] }[] = [
 	},
 	{ id: 'server', steps: [{ active: ['js'] }, { active: ['api', 'os'] }, { active: ['os', 'loop'] }, { active: ['loop', 'js'] }] },
 	{ id: 'resolve', steps: [{ active: ['js'] }, { active: ['api'] }, { active: ['os'] }, { active: ['os', 'loop'] }, { active: ['loop', 'js'] }] },
-	{ id: 'spawn', steps: [{ active: ['js'] }, { active: ['api', 'os'] }, { active: ['os'] }, { active: ['os', 'loop'] }, { active: ['loop', 'js'] }] },
+	{ id: 'spawn', steps: [{ active: ['js'] }, { active: ['js', 'api', 'os'] }, { active: ['os'] }, { active: ['os', 'loop'] }, { active: ['loop', 'js'] }] },
 	{ id: 'watch', steps: [{ active: ['js'] }, { active: ['api'] }, { active: ['os'] }, { active: ['os', 'loop'] }, { active: ['loop', 'js'] }] },
 	{ id: 'signal', steps: [{ active: ['js'] }, { active: ['api', 'loop'] }, { active: ['os'] }, { active: ['os', 'loop'] }, { active: ['loop', 'js'] }] },
 	{ id: 'timer', steps: [{ active: ['js'] }, { active: ['api', 'loop'] }, { active: ['loop'] }, { active: ['loop', 'js'] }] },

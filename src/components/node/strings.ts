@@ -372,7 +372,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					steps: [
 						{ text: 'The main script calls fs.readFile(). Reading a file would block the thread, so Node.js hands it to the thread pool from part 2, and the main thread carries on.', value: 'in the thread pool' },
 						{ text: 'timers, pending and idle/prepare have nothing to do. The file is not read yet and there is no timer, so poll has no time limit: it sleeps until the thread pool says the work is done.', value: 'poll waits for the read' },
-						{ text: 'The read is done: poll wakes and runs your callback here. One readFile() is really 4 thread-pool jobs (open, size, read, close): each time one finishes, poll wakes so Node.js can send the next, and only the last calls your callback. Nothing is left, so the loop stops after this turn.', value: 'callback runs, then exit' },
+						{ text: 'The read is done: poll wakes and runs your callback here. For a small file, one readFile() is really 4 thread-pool jobs (open, size, read, close): each time one finishes, poll wakes so Node.js can send the next, and only the last calls your callback. Nothing is left, so the loop stops after this turn.', value: 'callback runs, then exit' },
 					],
 				},
 				server: {
@@ -704,7 +704,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					steps: [
 						{ text: '主程式呼叫 fs.readFile()。讀檔會卡住執行緒，所以 Node.js 把它交給第二篇的執行緒池，主執行緒繼續往下。', value: '在執行緒池' },
 						{ text: 'timers、pending、idle/prepare 都沒事。檔案還沒讀完，也沒有計時器，所以 poll 沒有時間上限，一直睡到執行緒池通知完成。', value: 'poll 等讀完' },
-						{ text: '讀完了：poll 醒來，在這裡執行你的 callback。一次 readFile() 其實是 4 個執行緒池工作（開檔、查大小、讀取、關檔）：每完成一個，poll 都醒來讓 Node.js 發出下一個，最後一個完成才呼叫你的 callback。沒有剩下的工作，這一輪走完就結束。', value: 'callback 執行，然後結束' },
+						{ text: '讀完了：poll 醒來，在這裡執行你的 callback。讀小檔案時，一次 readFile() 其實是 4 個執行緒池工作（開檔、查大小、讀取、關檔）：每完成一個，poll 都醒來讓 Node.js 發出下一個，最後一個完成才呼叫你的 callback。沒有剩下的工作，這一輪走完就結束。', value: 'callback 執行，然後結束' },
 					],
 				},
 				server: {
@@ -925,8 +925,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					steps: [
 						{ text: '你的代码调用 crypto.randomBytes(16, cb)。调用立即返回。' },
 						{
-							text: 'crypto 把这项工作交给线程池的一个线程，因为生成大量随机数据可能要花一些时间。',
-							busy: '线程池的四个线程都在跑 crypto.pbkdf2()，所以这项工作在线程池的队列里等，直到其中一个完成。',
+							text: 'crypto 把这个任务交给线程池的一个线程，因为生成大量随机数据可能要花一些时间。',
+							busy: '线程池的四个线程都在跑 crypto.pbkdf2()，所以这个任务在线程池的队列里等，直到其中一个完成。',
 						},
 						{
 							text: '一个线程生成这些字节，通知事件循环结果好了。',
@@ -1036,7 +1036,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					steps: [
 						{ text: '主脚本调用 fs.readFile()。读文件会阻塞线程，所以 Node.js 把它交给第二篇的线程池，主线程继续往下。', value: '在线程池' },
 						{ text: 'timers、pending、idle/prepare 都没事。文件还没读完，也没有定时器，所以 poll 没有时间上限，一直睡到线程池通知完成。', value: 'poll 等读完' },
-						{ text: '读完了：poll 醒来，在这里执行你的回调。一次 readFile() 其实是 4 个线程池任务（打开、查大小、读取、关闭）：每完成一个，poll 都醒来让 Node.js 发出下一个，最后一个完成才调用你的回调。没有剩下的任务，这一轮走完就结束。', value: '回调执行，然后结束' },
+						{ text: '读完了：poll 醒来，在这里执行你的回调。读小文件时，一次 readFile() 其实是 4 个线程池任务（打开、查大小、读取、关闭）：每完成一个，poll 都醒来让 Node.js 发出下一个，最后一个完成才调用你的回调。没有剩下的任务，这一轮走完就结束。', value: '回调执行，然后结束' },
 					],
 				},
 				server: {
