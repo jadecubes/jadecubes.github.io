@@ -14,7 +14,7 @@ interface LocaleInfo {
 
 export const LOCALE_INFO: Record<Locale, LocaleInfo> = {
 	en: { label: 'English', htmlLang: 'en', dateLocale: 'en-US', ogLocale: 'en_US' },
-	'zh-tw': { label: '繁體中文', htmlLang: 'zh-Hant', dateLocale: 'zh-TW', ogLocale: 'zh_TW' },
+	'zh-tw': { label: '正體中文', htmlLang: 'zh-Hant', dateLocale: 'zh-TW', ogLocale: 'zh_TW' },
 	'zh-cn': { label: '简体中文', htmlLang: 'zh-Hans', dateLocale: 'zh-CN', ogLocale: 'zh_CN' },
 };
 
