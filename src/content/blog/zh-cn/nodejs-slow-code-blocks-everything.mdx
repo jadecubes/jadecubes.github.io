@@ -1,5 +1,5 @@
 ---
-title: '一个慢循环如何卡住 Node.js'
+title: '一个慢循环如何阻塞 Node.js'
 description: '所有回调都在同一个线程上执行。加入一个 600 ms 的循环，看每 100 ms 触发一次的定时器会怎样。'
 pubDate: 2026-12-01
 series:
@@ -30,8 +30,8 @@ setTimeout(() => clearInterval(timer), 1300);
 
 <Blocking locale="zh-cn" />
 
-服务器也一样：只要一个请求的回调花 600 ms 计算，其他所有请求就可能都要等上 600 ms。常见的解法是用 `worker_threads` 把 CPU 密集的工作移到 worker 线程，或者把它切成小块，让事件循环能在小块之间运转。Node.js 的指南 [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) 对两种做法都有说明。
+服务器也一样：只要一个请求的回调花 600 ms 计算，其他所有请求就可能都要等上 600 ms。常见的解法是用 `worker_threads` 把 CPU 密集的工作移到 worker 线程（另开一个能运行 JavaScript 的线程，和第一篇的线程池不同），或者把它切成小块，让事件循环能在小块之间运转。Node.js 的指南 [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) 对两种做法都有说明。
 
 ## 要点
 
-- 慢的 JavaScript 会卡住所有事情，包括定时器和其他请求。把它移到 worker 线程，或切成小块。
+- 慢的 JavaScript 会阻塞所有事情，包括定时器和其他请求。把它移到 worker 线程，或切成小块。

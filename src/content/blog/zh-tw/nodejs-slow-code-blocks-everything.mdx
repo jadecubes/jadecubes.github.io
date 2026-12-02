@@ -30,7 +30,7 @@ setTimeout(() => clearInterval(timer), 1300);
 
 <Blocking locale="zh-tw" />
 
-伺服器也是一樣：只要一個請求的 callback 花 600 ms 算東西，其他所有請求就可能都要等上 600 ms。常見的解法是用 `worker_threads` 把 CPU 密集的工作移到 worker 執行緒，或把它切成小塊，讓事件迴圈可以在小塊之間運轉。Node.js 的指南 [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) 兩種做法都有說明。
+伺服器也是一樣：只要一個請求的 callback 花 600 ms 算東西，其他所有請求就可能都要等上 600 ms。常見的解法是用 `worker_threads` 把 CPU 密集的工作移到 worker 執行緒（另開一條能執行 JavaScript 的執行緒，和第一篇的執行緒池不同），或把它切成小塊，讓事件迴圈可以在小塊之間運轉。Node.js 的指南 [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) 兩種做法都有說明。
 
 ## 重點
 

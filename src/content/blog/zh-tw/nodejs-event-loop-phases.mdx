@@ -9,7 +9,7 @@ series:
 
 import LoopTurn from '../../../components/node/LoopTurn.astro';
 
-事件迴圈各階段做什麼，在第一篇的[先備知識](/zh-tw/blog/nodejs-where-a-call-waits/#先備知識)有說明。這篇看它們為什麼是這個順序。
+第一篇的[先備知識](/zh-tw/blog/nodejs-where-a-call-waits/#先備知識)列過事件迴圈的各個階段。這篇先用例子把它們重走一遍，然後看為什麼是這個順序。
 
 ## 一條執行緒，怎麼等很多事？
 
@@ -17,36 +17,33 @@ import LoopTurn from '../../../components/node/LoopTurn.astro';
 
 ## 事件迴圈的一輪
 
-主程式跑完後，主執行緒就一直跑事件迴圈，直到沒有工作要等。一輪大致是這樣：
+主程式（交給 node 執行的那個檔案）跑完後，主執行緒就進入事件迴圈。事件迴圈不是另一條執行緒，而是主執行緒一再重複的六個步驟，每一步叫一個階段（phase）。階段只說明主執行緒走到哪一步；它在每個階段都一樣在執行程式，只有在 poll 裡可能睡著。每個階段負責一種工作：有工作就執行，沒有就往下走；六步走完，再從頭開始。
 
-```text
-while (true) {
-  timers   執行已到期計時器的 callback
-           如果沒有工作要等，就結束
-  pending  執行 libuv 延後的 I/O callback
-  poll     等待 I/O（等多久見下一節）
-  poll     執行已完成 I/O 的 callback
-  check    執行 setImmediate() 的 callback
-  close    執行關閉時的 callback
-}
-```
+1. **timers**：執行已到期計時器的 callback。例：`setTimeout(cb, 100)` 過了 100 ms，`cb` 在這裡執行。
+2. **pending**：執行 libuv 延後的少數 I/O callback。例：連線一開始就失敗，錯誤在這裡回報。平常沒事可做。
+3. **idle/prepare**：libuv 在 poll 之前的兩個內部步驟，你的程式用不到。idle 只是這一步的名字，不代表主執行緒閒著。Node.js 只拿 idle 做一件事：有 `setImmediate()` 在排隊時，在 idle 掛上一個空函式。libuv 看到 idle 掛著函式，就不讓 poll 睡，check 才能馬上執行 callback。
+4. **poll**：等「I/O 完成了」的通知，再執行對應的 callback。I/O 本身由執行緒池或作業系統去做，不在這裡做。例：執行緒池讀完檔，或有請求送到你的伺服器；主執行緒醒來，在這裡執行對應的 callback。
+5. **check**：執行 `setImmediate()` 的 callback。例：`setImmediate(cb)` 的 `cb` 在這裡執行。
+6. **close**：執行關閉時的 callback。例：socket 的 `'close'` 事件在這裡發出。
+
+每次走完 timers，事件迴圈都會檢查還有沒有工作要等；沒有的話，事件迴圈就結束，程式退出。
 
 ## 只在 poll 等，而且先算好等多久
 
-[libuv 文件](https://docs.libuv.org/en/v1.x/design.html#the-i-o-loop)寫道：每一輪，事件迴圈只在一個地方停下來等待 I/O，就是 poll 階段（在 Linux 上是 epoll 呼叫，在 macOS 上是 kqueue）；進 poll 之前，先依這些規則算好要等多久：
+[libuv 文件](https://docs.libuv.org/en/v1.x/design.html#the-i-o-loop)寫道：每一輪，事件迴圈只在一個地方停下來等，就是 poll 階段。主執行緒在這裡呼叫作業系統的等待功能（Linux 上叫 epoll，macOS 上叫 kqueue），一次等所有的 socket 和執行緒池的完成通知，然後睡著，任何一件有消息就醒。下文說「poll 睡」，就是指主執行緒停在 poll 裡睡著。進 poll 之前，先依這些規則算好要等多久：
 
-- 已經有事可做，或有東西正在關閉：不等。有 `setImmediate()` 在排隊時，Node.js 會啟用 libuv 的 idle 鉤子（hook，poll 之前的一個內部步驟），這就算有事可做。
+- 已經有事可做（例如 `setImmediate()` 在排隊，見上面的 idle），或有東西（例如 socket）正在關閉：不等。
 - 有計時器：最多等到最近的一個到期。
-- 只剩 I/O 可等，例如開著的伺服器：沒有上限，一直等。
+- 只剩還沒完成的 I/O，例如等著請求的伺服器：沒有上限，一直等。
 - 什麼都不剩：不等，這一輪走完就結束。
 
-這代表：有事可做時不睡，有計時器時不睡過頭，只等 I/O 時就一直睡、不占 CPU。其他階段都排在這個等待點的前後：timers 在前，因為先處理完到期的計時器，才知道最多能睡多久；check 緊接在後，給「這批 I/O 處理完就要做」的工作。
+這代表：有事可做時不睡，有計時器時不睡過頭，只剩沒完成的 I/O 時就一直睡、不占 CPU。其他階段都排在這個等待點的前後：timers 在前，因為先處理完到期的計時器，才知道最多能睡多久；check 緊接在後，給「這批 I/O 處理完就要做」的工作。
 
 下圖先按「各階段的用途」繞一圈，再選一個範例工作跟著它走：callback 在哪個階段執行、poll 為它等多久。數字是我在筆電上用 macOS 版 Node.js 24.19 測得的；圖重播的是測得的結果，並不是在你的瀏覽器裡執行 Node.js。
 
 <LoopTurn locale="zh-tw" />
 
-## 為什麼 I/O 不會被餓死
+## 為什麼 I/O 一定輪得到
 
 每個階段只執行開始時已經排好的工作。libuv 文件舉了計時器的例子：事件迴圈每一輪只更新一次「現在幾點」，處理計時器途中才到期的，要等下一輪。Node.js 的 `setImmediate()` 也一樣：在它的 callback 裡再呼叫 `setImmediate()`，新的 callback 要等下一輪才執行。
 
@@ -56,6 +53,6 @@ while (true) {
 
 ## 重點
 
-- poll 是事件迴圈唯一會停下來等的地方。進去之前先算好等多久：有事就不等，有計時器就等到它到期，只剩 I/O 就一直等。
+- poll 是事件迴圈唯一會停下來等的地方。進去之前先算好等多久：有事就不等，有計時器就最多等到它到期，只剩沒完成的 I/O 就一直等。
 - 計時器的 callback 在 timers 執行，I/O 的 callback 在 poll，`setImmediate()` 在 check，`'close'` 事件在 close。
 - 每個階段只做開始時已排好的工作，所以每一輪都走得到 poll；`process.nextTick()` 和 promise 是例外。

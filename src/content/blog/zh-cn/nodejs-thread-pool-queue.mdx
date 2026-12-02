@@ -13,9 +13,9 @@ import ThreadPool from '../../../components/node/ThreadPool.astro';
 
 ## 排队等线程
 
-线程池的线程没事时在睡眠。调用 `fs.readFile()` 或 `crypto.pbkdf2()` 时，主线程把任务放进线程池共用的队列，再唤醒一个睡眠中的线程，由它从队列取出任务来做。做完后，那个线程把任务放进事件循环的完成队列，再唤醒主线程，在 poll 阶段执行你的回调。没有睡眠中的线程时，任务就留在队列里。
+线程池的线程没事时在睡眠。调用 `fs.readFile()` 或 `crypto.pbkdf2()` 时，主线程把任务放进线程池共用的队列，再唤醒一个睡眠中的线程，由它从队列取出任务来做。做完后，那个线程把结果放进事件循环的完成队列，并通知主线程；主线程在 poll 阶段执行你的回调。没有睡眠中的线程时，任务就留在队列里。
 
-除非在启动 Node.js 时设置环境变量 `UV_THREADPOOL_SIZE`，线程池都是四个线程。下面的每个 `crypto.pbkdf2()` 调用需要一个线程约 70 ms。选一个线程池大小，运行六个这样的任务，并留意“排队中”那一行：在那里的任务，要等到有线程空出来才能开始。
+除非在启动 Node.js 时设置环境变量 `UV_THREADPOOL_SIZE`，线程池都是四个线程。这里每个 `crypto.pbkdf2()` 做 30 万次迭代（第一篇是 150 万次），各需一个线程约 70 ms。选一个线程池大小，运行六个这样的任务，并留意“排队中”那一行：在那里的任务，要等到有线程空出来才能开始。
 
 <ThreadPool locale="zh-cn" />
 
@@ -26,11 +26,11 @@ import ThreadPool from '../../../components/node/ThreadPool.astro';
 | 1 | 66 · 130 · 194 · 259 · 323 · 388 |
 | 2 | 75、76 · 149、149 · 220、221 |
 | 4（默认） | 73、74、75、79 · 139、140 |
-| 6 | 74 到 99 之间，一轮全部完成 |
+| 6 | 74 到 99 之间，一批全部完成 |
 
-*六个各 30 万次迭代的 `crypto.pbkdf2()` 调用。圆点分隔每一轮。*
+*六个各 30 万次迭代的 `crypto.pbkdf2()` 调用。圆点分隔每一批。*
 
-有一个细节图里没有画出来：同一轮里的完成顺序不固定，四个线程那次，最先完成的是任务 4。线程池加大并不会让每个任务变快：六个任务同时运行时，最慢的花了约 100 ms，而四个线程时，前四个任务都在 79 ms 内完成。请在启动 Node.js 时设置这个变量；[`UV_THREADPOOL_SIZE` 的文档](https://nodejs.org/api/cli.html#uv_threadpool_sizesize)指出，在运行中的进程里设置 `process.env.UV_THREADPOOL_SIZE` 不保证有效，因为线程池可能已经创建了。
+有一个细节图里没有画出来：同一批里的完成顺序不固定，四个线程那次，最先完成的是任务 4。线程池加大并不会让每个任务变快：六个任务同时运行时，最慢的花了约 100 ms，而四个线程时，前四个任务都在 79 ms 内完成。请在启动 Node.js 时设置 `UV_THREADPOOL_SIZE`；[`UV_THREADPOOL_SIZE` 的文档](https://nodejs.org/api/cli.html#uv_threadpool_sizesize)指出，在运行中的进程里设置 `process.env.UV_THREADPOOL_SIZE` 不保证有效，因为线程池可能已经创建了。
 
 ## 要点
 

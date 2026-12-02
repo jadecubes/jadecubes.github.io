@@ -9,7 +9,7 @@ series:
 
 import LoopTurn from '../../components/node/LoopTurn.astro';
 
-Part 1's [prerequisite knowledge](/blog/nodejs-where-a-call-waits/#prerequisite-knowledge) says what each phase of the event loop does. This part looks at why they come in this order.
+Part 1's [prerequisite knowledge](/blog/nodejs-where-a-call-waits/#prerequisite-knowledge) lists the event loop's phases. This part walks through them again with examples, then looks at why they come in this order.
 
 ## How Does One Thread Wait for Many Things?
 
@@ -17,36 +17,33 @@ A server may have a thousand connections open, a few timers running and a file b
 
 ## One Turn of the Event Loop
 
-Once your main script has run, the main thread runs the event loop until nothing is left to wait for. One turn looks roughly like this:
+Once your main script (the file you gave to node) has run, the main thread enters the event loop. The loop is not another thread: it is six steps that the main thread repeats, each called a phase. A phase only says which step the main thread has reached; the thread runs code the same way in every phase, and only in poll can it fall asleep. Each phase is one kind of work: if there is some, the main thread runs it; if not, it moves on. After the sixth, it starts again from the top.
 
-```text
-while (true) {
-  timers   run the callbacks of due timers
-           if nothing is left to wait for, stop
-  pending  run I/O callbacks that libuv put off
-  poll     wait for I/O (how long: see the next section)
-  poll     run the callbacks of finished I/O
-  check    run setImmediate() callbacks
-  close    run close callbacks
-}
-```
+1. **timers**: Runs the callbacks of timers that are due. For example, 100 ms after `setTimeout(cb, 100)`, `cb` runs here.
+2. **pending**: Runs the few I/O callbacks that libuv put off. For example, a connection that failed at once reports its error here. Usually there is nothing to do.
+3. **idle/prepare**: two internal libuv steps just before poll; your code does not use them. “idle” is only this step's name; it does not mean the main thread is idle. Node.js uses idle for one thing: while a `setImmediate()` is queued, it puts an empty function on the idle step. While idle holds a function, libuv does not let poll sleep, so check can run the callback straight away.
+4. **poll**: Waits for news that I/O has finished, then runs its callbacks. The I/O itself is done by a pool thread or the operating system, not here. For example, a pool thread finishes reading a file, or a request reaches your server: the main thread wakes up and runs the callback here.
+5. **check**: Runs `setImmediate()` callbacks. For example, the `cb` of `setImmediate(cb)` runs here.
+6. **close**: Runs close callbacks. For example, a socket's `'close'` event is emitted here.
+
+Each time timers is done, the loop checks whether anything is left to wait for. If nothing is, the loop ends and the process exits.
 
 ## It Waits Only in poll, and Works Out How Long First
 
-The [libuv documentation](https://docs.libuv.org/en/v1.x/design.html#the-i-o-loop) says that in each turn the loop blocks for I/O in one place only, the poll phase (an epoll call on Linux, kqueue on macOS). Before it enters poll, it works out how long to block, by these rules:
+The [libuv documentation](https://docs.libuv.org/en/v1.x/design.html#the-i-o-loop) says that in each turn the loop blocks in one place only, the poll phase. Here the main thread makes one call to the operating system's wait function (epoll on Linux, kqueue on macOS) that covers every socket and the thread pool's finished-job signal at once, and sleeps until any of them has news. Below, “poll sleeps” means the main thread is asleep inside poll. Before it enters poll, the loop works out how long to sleep, by these rules:
 
-- There is already something to do, or something is being closed: no wait. While a `setImmediate()` is queued, Node.js turns on libuv's idle hook (an internal step just before poll), which counts as something to do.
+- There is already work to do (such as a queued `setImmediate()`; see idle above), or something such as a socket is being closed: no wait.
 - There is a timer: wait at most until the nearest one is due.
-- Only I/O is left to wait for, such as an open server: wait with no limit.
+- Only unfinished I/O is left, such as a server waiting for requests: wait with no limit.
 - Nothing is left: no wait, and the loop ends after this turn.
 
-That means the thread never sleeps while there is work, never oversleeps a timer, and when it is only waiting for I/O it sleeps without using the CPU. The other phases sit just before or just after this one waiting point: timers comes before it, because only after running the due timers does the loop know how long it may sleep; check comes straight after, for work that should run once this batch of I/O is handled.
+That means the thread never sleeps while there is work, never oversleeps a timer, and when only unfinished I/O is left it sleeps without using the CPU. The other phases sit just before or just after this one waiting point: timers comes before it, because only after running the due timers does the loop know how long it may sleep; check comes straight after, for work that should run once this batch of I/O is handled.
 
 In the diagram, first go once around with “What each phase is for”, then pick an example job and follow it: which phase runs its callback, and how long poll waits for it. The numbers come from my laptop with Node.js 24.19 on macOS; the diagram replays what was measured and does not run Node.js in your browser.
 
 <LoopTurn locale="en" />
 
-## Why I/O Is Never Starved
+## Why I/O Always Gets Its Turn
 
 Each phase runs only the work that was queued when the phase began. The libuv documentation gives timers as the example: the loop updates its idea of “now” once per turn, so a timer that becomes due while timers are running waits for the next turn. Node.js’s `setImmediate()` works the same way: if a `setImmediate()` callback calls `setImmediate()` again, the new callback waits for the next turn.
 
@@ -56,6 +53,6 @@ The exceptions are `process.nextTick()` and promise callbacks. They belong to no
 
 ## Key Points
 
-- poll is the only place the event loop stops and waits. How long is worked out before it enters: no wait if there is work, until the timer if there is one, and with no limit if only I/O is left.
+- poll is the only place the event loop stops and waits. How long is worked out before it enters: no wait if there is work, at most until the timer if there is one, and with no limit if only unfinished I/O is left.
 - Timer callbacks run in timers, I/O callbacks in poll, `setImmediate()` in check, and `'close'` events in close.
 - Each phase runs only the work queued when it began, so every turn reaches poll; `process.nextTick()` and promises are the exception.

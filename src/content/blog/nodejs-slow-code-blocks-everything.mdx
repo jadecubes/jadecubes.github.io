@@ -30,7 +30,7 @@ setTimeout(() => clearInterval(timer), 1300);
 
 <Blocking locale="en" />
 
-A server behaves the same way: while one request's callback computes something for 600 ms, every other request waits up to 600 ms. The usual fixes are to move CPU-heavy work to a worker thread with `worker_threads`, or to split it into small pieces so the event loop can run between them. The Node.js guide [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) covers both.
+A server behaves the same way: while one request's callback computes something for 600 ms, every other request waits up to 600 ms. The usual fixes are to move CPU-heavy work to a worker thread with `worker_threads` (a separate thread that runs JavaScript, unlike the pool threads in part 1), or to split it into small pieces so the event loop can run between them. The Node.js guide [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) covers both.
 
 ## Key Points
 

@@ -23,7 +23,7 @@ const PROGRAM = [
 	"  console.log('callback');",
 	'});',
 ];
-const PHASES = ['timers', 'pending', 'poll', 'check', 'close'];
+const PHASES = ['timers', 'pending', 'idle/prepare', 'poll', 'check', 'close'];
 
 /**
  * The state after each step: the code line that is running (for a queued callback, the line that

@@ -15,8 +15,8 @@ The terms are explained in part 1's [prerequisite knowledge](/blog/nodejs-where-
 
 JavaScript code can ask for a callback to run later in four ways. They differ in how soon the callback runs, and in what is allowed to run before it. In the order they run:
 
-1. `process.nextTick()` runs **as soon as the current code finishes**, before anything else, even I/O that has already finished. It exists only in Node.js and is older than promises. A function can return first and still act before the event loop moves on, for example to emit an event after the caller has attached its listener.
-2. `.then()` and `await` run **right after the nextTick queue is empty**. This is standard JavaScript and works the same in browsers. Every `await` continues this way, so any `async` function uses it.
+1. `process.nextTick()` runs **as soon as the current piece of code (the main script or a callback) finishes**, before anything else, even I/O that has already finished. It exists only in Node.js and is older than promises. Its use: a function can return first and still act before the event loop moves on. For example, a function that emits an event can emit it with nextTick, so its caller has time to attach a listener first.
+2. `.then()` and `await` put their callbacks in the microtask queue, which runs **right after the nextTick queue is empty**. This is standard JavaScript and works the same in browsers. The code after each `await` resumes this way, so every `async` function uses it.
 3. `setImmediate()` runs **in the check phase, after the loop has handled finished I/O**. It lets I/O go first: split long work into pieces with it, and the server can still answer requests in between.
 4. `setTimeout(…, 0)` runs **in the timers phase, at least 1 ms later**. It exists in browsers too, for running something after a delay, and the delay is only a minimum.
 
@@ -28,7 +28,7 @@ I ran the program 200 times, and every run printed `callback`, `nextTick`, `prom
 
 Move the same lines out of the `readFile()` callback, into the main script, and the order is no longer fixed. In 200 runs, `immediate` printed before `timeout` 164 times and after it 36 times. A delay of 0 [is treated as 1 ms](https://nodejs.org/api/timers.html), and when the event loop starts its first turn, that millisecond may or may not have passed yet, depending on how long startup took. Inside an I/O callback the loop is already past the timers phase, so the check phase always comes first. The `nextTick` and `promise` lines kept their place in every run.
 
-That is for a CommonJS script like this one. In an ES module (an `.mjs` file, or a package with `"type": "module"`), the main script itself runs inside a microtask, and the microtask queue is emptied before the nextTick queue, so in the main script `promise` prints before `nextTick`. Inside the `readFile()` callback the order stays as above.
+That is for a CommonJS script like this one. In an ES module (an `.mjs` file, or a package with `"type": "module"`), the main script itself runs while the microtask queue is being emptied. When it ends, the rest of that queue is emptied first, and only then does Node.js turn to the nextTick queue, so in the main script `promise` prints before `nextTick`. Inside the `readFile()` callback the order stays as above.
 
 ## Key Points
 

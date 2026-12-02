@@ -106,7 +106,7 @@ const poll = nodes[PHASES.indexOf('poll')];
 		<text class="lt-center-label" x={CX} y={CY - 10} data-center-label>{first.center}</text>
 		<text class="lt-center-value" x={CX} y={CY + 14} data-center-value>{first.steps[0].value}</text>
 	</svg>
-	<p class="lt-legend">{text.legend}</p>
+	<ul class="lt-legend">{text.legend.map((line) => <li>{line}</li>)}</ul>
 </figure>
 
 <style>
@@ -182,10 +182,11 @@ const poll = nodes[PHASES.indexOf('poll')];
 		text-anchor: middle;
 	}
 	.lt-legend {
-		margin: 0.25em 0 0.75em;
+		max-width: 34em;
+		margin: 0.25em auto 0.75em;
+		padding-left: 1.2em;
 		color: rgb(var(--gray));
 		font-size: 0.9em;
-		text-align: center;
 	}
 </style>
 

@@ -9,7 +9,7 @@ series:
 
 import LoopTurn from '../../../components/node/LoopTurn.astro';
 
-事件循环各阶段做什么，在第一篇的[前置知识](/zh-cn/blog/nodejs-where-a-call-waits/#前置知识)中有说明。这篇看它们为什么是这个顺序。
+第一篇的[前置知识](/zh-cn/blog/nodejs-where-a-call-waits/#前置知识)列过事件循环的各个阶段。这篇先用例子把它们重走一遍，然后看为什么是这个顺序。
 
 ## 一个线程，怎么等很多事？
 
@@ -17,36 +17,33 @@ import LoopTurn from '../../../components/node/LoopTurn.astro';
 
 ## 事件循环的一轮
 
-主脚本运行完后，主线程就一直运行事件循环，直到没有工作要等。一轮大致是这样：
+主脚本（交给 node 执行的那个文件）运行完后，主线程就进入事件循环。事件循环不是另一个线程，而是主线程一再重复的六个步骤，每一步叫一个阶段（phase）。阶段只说明主线程走到了哪一步；它在每个阶段都一样在执行代码，只有在 poll 里可能睡着。每个阶段负责一种工作：有工作就执行，没有就往下走；六步走完，再从头开始。
 
-```text
-while (true) {
-  timers   执行已到期定时器的回调
-           如果没有工作要等，就结束
-  pending  执行 libuv 推迟的 I/O 回调
-  poll     等待 I/O（等多久见下一节）
-  poll     执行已完成 I/O 的回调
-  check    执行 setImmediate() 的回调
-  close    执行关闭时的回调
-}
-```
+1. **timers**：执行已到期定时器的回调。例：`setTimeout(cb, 100)` 过了 100 ms，`cb` 在这里执行。
+2. **pending**：执行 libuv 推迟的少数 I/O 回调。例：连接一开始就失败，错误在这里报告。平常没事可做。
+3. **idle/prepare**：libuv 在 poll 之前的两个内部步骤，你的代码用不到。idle 只是这一步的名字，不代表主线程空闲。Node.js 只拿 idle 做一件事：有 `setImmediate()` 在排队时，在 idle 挂上一个空函数。libuv 看到 idle 挂着函数，就不让 poll 睡，check 才能马上执行回调。
+4. **poll**：等“I/O 完成了”的通知，再执行对应的回调。I/O 本身由线程池或操作系统去做，不在这里做。例：线程池读完文件，或有请求到达你的服务器；主线程醒来，在这里执行对应的回调。
+5. **check**：执行 `setImmediate()` 的回调。例：`setImmediate(cb)` 的 `cb` 在这里执行。
+6. **close**：执行关闭时的回调。例：socket 的 `'close'` 事件在这里发出。
+
+每次走完 timers，事件循环都会检查还有没有工作要等；没有的话，事件循环就结束，进程退出。
 
 ## 只在 poll 等，而且先算好等多久
 
-[libuv 文档](https://docs.libuv.org/en/v1.x/design.html#the-i-o-loop)写道：每一轮，事件循环只在一个地方阻塞等待 I/O，就是 poll 阶段（在 Linux 上是 epoll 调用，在 macOS 上是 kqueue）；进 poll 之前，先按这些规则算好要等多久：
+[libuv 文档](https://docs.libuv.org/en/v1.x/design.html#the-i-o-loop)写道：每一轮，事件循环只在一个地方停下来等，就是 poll 阶段。主线程在这里调用操作系统的等待功能（Linux 上叫 epoll，macOS 上叫 kqueue），一次等所有的 socket 和线程池的完成通知，然后睡着，任何一件有消息就醒。下文说“poll 睡”，就是指主线程停在 poll 里睡着。进 poll 之前，先按这些规则算好要等多久：
 
-- 已经有事可做，或有东西正在关闭：不等。有 `setImmediate()` 在排队时，Node.js 会启用 libuv 的 idle 钩子（hook，poll 之前的一个内部步骤），这就算有事可做。
+- 已经有事可做（例如 `setImmediate()` 在排队，见上面的 idle），或有东西（例如 socket）正在关闭：不等。
 - 有定时器：最多等到最近的一个到期。
-- 只剩 I/O 可等，例如开着的服务器：没有上限，一直等。
+- 只剩还没完成的 I/O，例如等着请求的服务器：没有上限，一直等。
 - 什么都不剩：不等，这一轮走完就结束。
 
-这意味着：有事可做时不睡，有定时器时不睡过头，只等 I/O 时就一直睡、不占用 CPU。其他阶段都排在这个等待点的前后：timers 在前，因为先处理完到期的定时器，才知道最多能睡多久；check 紧接在后，给“这批 I/O 处理完就要做”的工作。
+这意味着：有事可做时不睡，有定时器时不睡过头，只剩没完成的 I/O 时就一直睡、不占用 CPU。其他阶段都排在这个等待点的前后：timers 在前，因为先处理完到期的定时器，才知道最多能睡多久；check 紧接在后，给“这批 I/O 处理完就要做”的工作。
 
 下图先按“各阶段的用途”绕一圈，再选一个示例任务跟着它走：回调在哪个阶段执行、poll 为它等多久。数字是我在笔记本电脑上用 macOS 版 Node.js 24.19 测得的；图回放的是测得的结果，并不是在你的浏览器里运行 Node.js。
 
 <LoopTurn locale="zh-cn" />
 
-## 为什么 I/O 不会被饿死
+## 为什么 I/O 一定轮得到
 
 每个阶段只执行开始时已经排好的工作。libuv 文档举了定时器的例子：事件循环每一轮只更新一次“现在几点”，处理定时器途中才到期的，要等下一轮。Node.js 的 `setImmediate()` 也一样：在它的回调里再调用 `setImmediate()`，新的回调要等下一轮才执行。
 
@@ -56,6 +53,6 @@ while (true) {
 
 ## 要点
 
-- poll 是事件循环唯一会停下来等的地方。进去之前先算好等多久：有事就不等，有定时器就等到它到期，只剩 I/O 就一直等。
+- poll 是事件循环唯一会停下来等的地方。进去之前先算好等多久：有事就不等，有定时器就最多等到它到期，只剩没完成的 I/O 就一直等。
 - 定时器的回调在 timers 执行，I/O 的回调在 poll，`setImmediate()` 在 check，`'close'` 事件在 close。
 - 每个阶段只做开始时已排好的工作，所以每一轮都走得到 poll；`process.nextTick()` 和 promise 是例外。

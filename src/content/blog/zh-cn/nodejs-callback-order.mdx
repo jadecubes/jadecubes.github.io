@@ -15,8 +15,8 @@ import EventLoop from '../../../components/node/EventLoop.astro';
 
 JavaScript 代码有四种方法要求“稍后再执行”一个回调。区别在于多快执行，以及在它之前能先执行什么。按执行顺序排列：
 
-1. `process.nextTick()`：**当前代码一结束就执行**，比其他一切都早，连已完成的 I/O 也要等它。它是 Node.js 独有的，比 promise 出现得更早。函数可以先返回，又在事件循环继续之前做事，例如等调用方挂好监听器（listener）再发出事件。
-2. `.then()` 和 `await`：**nextTick 队列清空之后执行**。这是标准 JavaScript，浏览器里也一样。每个 `await` 都这样接着往下执行，所以每个 `async` 函数都会用到。
+1. `process.nextTick()`：**当前这段代码（主脚本或一个回调）一结束就执行**，比其他一切都早，连已完成的 I/O 也要等它。它是 Node.js 独有的，比 promise 出现得更早。用途：让函数先返回，再在事件循环继续之前补做一件事。例如函数要发出事件，但调用方得等它返回才能挂上监听器（listener）；用 nextTick 发出，监听器就收得到。
+2. `.then()` 和 `await`：回调放进微任务队列，**nextTick 队列清空之后执行**。这是标准 JavaScript，浏览器里也一样。每个 `await` 之后的代码也是这样接着执行，所以每个 `async` 函数都会用到。
 3. `setImmediate()`：**在 check 阶段执行，也就是事件循环处理完已完成的 I/O 之后**。它让 I/O 先走：用它把耗时的工作切成小段，服务器在中间还能响应请求。
 4. `setTimeout(…, 0)`：**在 timers 阶段执行，至少 1 ms 后**。浏览器里也有它，用来延迟一段时间再执行，延迟只是最短时间。
 
@@ -28,7 +28,7 @@ JavaScript 代码有四种方法要求“稍后再执行”一个回调。区别
 
 把同样几行从 `readFile()` 的回调移到主脚本里，顺序就不再固定。200 次运行中，`immediate` 有 164 次在 `timeout` 之前、36 次在之后。延迟 0 [会被当作 1 ms](https://nodejs.org/api/timers.html)，而事件循环开始第一轮时，这 1 ms 有没有过去，取决于启动花了多久。在 I/O 回调里，事件循环已经过了 timers 阶段，所以一定先到 check 阶段。`nextTick` 和 `promise` 两行则每次都在同样的位置。
 
-以上是 CommonJS 脚本的结果。在 ES 模块（ES module，即 `.mjs` 文件，或包设置了 `"type": "module"`）里，主脚本本身就是在一个微任务里执行的，微任务队列会先清空，才轮到 nextTick 队列，所以在主脚本里，`promise` 会比 `nextTick` 先打印。在 `readFile()` 的回调里，顺序则和上面一样。
+以上是 CommonJS 脚本的结果。在 ES 模块（ES module，即 `.mjs` 文件，或包设置了 `"type": "module"`）里，主脚本本身是在 Node.js 清空微任务队列的途中执行的。主脚本一结束，微任务队列会接着清完，Node.js 才回头处理 nextTick 队列，所以在主脚本里，`promise` 会比 `nextTick` 先打印。在 `readFile()` 的回调里，顺序则和上面一样。
 
 ## 要点
 

@@ -52,7 +52,7 @@ export type LoopExample = (typeof LOOP_EXAMPLES)[number];
 interface LoopTurnText {
 	label: string;
 	ringLabel: string;
-	legend: string;
+	legend: string[];
 	exampleLabel: string;
 	/** The words over the value in the middle of the ring: one for the phase walk, one for the jobs. */
 	phasesCenter: string;
@@ -146,8 +146,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 						{ text: 'Your code calls http.get(\'http://127.0.0.1:…\'). The call returns at once.' },
 						{ text: 'http asks libuv to open a TCP connection. The host is already an IP address, so there is nothing to look up.' },
 						{
-							text: 'libuv gives the socket to the operating system, which will say when data arrives. Waiting this way needs no thread, so the pool is not involved.',
-							busy: 'libuv gives the socket to the operating system, which will say when data arrives. Waiting this way needs no thread, so the busy pool does not matter.',
+							text: 'libuv gives the socket to the operating system, which will say when data arrives. Waiting this way needs no thread of its own, so the pool is not involved.',
+							busy: 'libuv gives the socket to the operating system, which will say when data arrives. Waiting this way needs no thread of its own, so the busy pool does not matter.',
 						},
 						{ text: 'In its poll phase, the event loop asks the operating system which sockets are ready. The response has arrived.' },
 						{ text: 'The event loop runs your response callback. Total: about 6 ms, busy pool or not.' },
@@ -179,8 +179,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					steps: [
 						{ text: 'Your code calls server.listen(). The call returns at once; nothing in your code waits for a client.' },
 						{
-							text: 'http asks libuv for a listening socket, and libuv hands it to the operating system, which accepts connections and holds their data until Node.js reads it. No thread waits.',
-							busy: 'http asks libuv for a listening socket, and libuv hands it to the operating system, which accepts connections and holds their data until Node.js reads it. No thread waits, so the busy pool does not matter.',
+							text: 'http asks libuv for a listening socket, and libuv hands it to the operating system, which accepts connections and holds their data until Node.js reads it. No thread waits just for it.',
+							busy: 'http asks libuv for a listening socket, and libuv hands it to the operating system, which accepts connections and holds their data until Node.js reads it. No thread waits just for it, so the busy pool does not matter.',
 						},
 						{ text: 'A client sends a request. In its poll phase, the event loop learns from the operating system that data has arrived.' },
 						{ text: 'The event loop runs your request handler. Measured: about 14 ms from starting a curl client, busy pool or not.' },
@@ -193,8 +193,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 						{ text: 'Your code calls dns.resolve4(\'example.com\'). The call returns at once.' },
 						{ text: 'Unlike dns.lookup(), dns.resolve4() does not call the system’s resolver. Node.js’s built-in DNS client sends the query to a DNS server over a socket. It does not read /etc/hosts, so it cannot simply replace dns.lookup().' },
 						{
-							text: 'The operating system waits for the reply on that socket. No thread waits.',
-							busy: 'The operating system waits for the reply on that socket. No thread waits, so the busy pool does not matter.',
+							text: 'The operating system waits for the reply on that socket. No thread waits just for it.',
+							busy: 'The operating system waits for the reply on that socket. No thread waits just for it, so the busy pool does not matter.',
 						},
 						{ text: 'In its poll phase, the event loop learns that the reply has arrived.' },
 						{ text: 'The event loop runs your callback. Measured: about 6 ms, busy pool or not; probably most of it is the trip to the DNS server.' },
@@ -207,8 +207,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 						{ text: 'Your code calls child_process.spawn(\'echo\'). It returns a ChildProcess object at once.' },
 						{ text: 'libuv asks the operating system to start the program and connects the program’s output to a pipe. Starting it is quick, so this happens inside the call, on the main thread.' },
 						{
-							text: 'The program runs as a separate process. The operating system watches the pipe and the process for libuv. No thread of yours waits.',
-							busy: 'The program runs as a separate process. The operating system watches the pipe and the process for libuv. No thread of yours waits, so the busy pool does not matter.',
+							text: 'The program runs as a separate process. The operating system watches the pipe and the process for libuv. No thread waits just for it.',
+							busy: 'The program runs as a separate process. The operating system watches the pipe and the process for libuv. No thread waits just for it, so the busy pool does not matter.',
 						},
 						{ text: 'In its poll phase, the event loop learns that output arrived and that the program exited.' },
 						{ text: 'The event loop runs your \'close\' callback. Measured: about 4 ms, busy pool or not.' },
@@ -247,7 +247,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					option: 'Wait for a time: setTimeout()',
 					steps: [
 						{ text: 'Your code calls setTimeout(cb, 10). The call returns at once.' },
-						{ text: 'The timer goes into the event loop’s own list. No thread and no notice from the operating system is needed: the loop keeps time itself.' },
+						{ text: 'The timer goes into the event loop’s own list. No thread of its own and no notice from the operating system is needed: the loop keeps time itself.' },
 						{
 							text: 'With nothing else to do, the event loop sleeps in poll, but at most until the timer is due; part 3 shows how it works that out.',
 							busy: 'With nothing else to do, the event loop sleeps in poll, but at most until the timer is due; part 3 shows how it works that out. The pool plays no part.',
@@ -321,16 +321,16 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 		},
 		eventLoop: {
 			label: 'The order callbacks run in, step by step',
-			phasesLabel: 'Event loop phases',
+			phasesLabel: 'Event loop phases (pink: where the main thread is now)',
 			queues: { tick: 'nextTick queue', micro: 'Microtask queue (promises)', timers: 'Timers (setTimeout)', check: 'Check queue (setImmediate)' },
 			output: 'Console',
 			steps: [
-				'The script runs from top to bottom. fs.readFile() starts the read on a pool thread and returns. The script ends, and the event loop starts.',
+				'The main script runs from top to bottom. fs.readFile() starts the read on a pool thread and returns. The main script ends, and the event loop starts.',
 				'In the poll phase the read has finished, so the event loop runs the readFile callback.',
 				'setTimeout(…, 0) schedules a timer: run after a delay. A delay of 0 is treated as 1 ms.',
 				'setImmediate() queues a callback for the check phase: run once the loop has handled the I/O that is ready.',
-				'The promise is already resolved, so .then() puts its callback in the microtask queue: run as soon as the current code finishes.',
-				'process.nextTick() puts its callback in the nextTick queue: run as soon as the current code finishes, even before promises.',
+				'The promise is already resolved, so .then() puts its callback in the microtask queue: run as soon as the readFile callback finishes.',
+				'process.nextTick() puts its callback in the nextTick queue: run as soon as the readFile callback finishes, even before promises.',
 				'console.log() runs straight away and prints callback.',
 				'The readFile callback returns. Before anything else, Node.js empties the nextTick queue: the callback from line 7 prints nextTick.',
 				'Then Node.js empties the microtask queue: the callback from line 6 prints promise. Node.js does this after every callback, not once per phase.',
@@ -340,22 +340,27 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			],
 		},
 		loopTurn: {
-			label: 'One turn of the event loop, and the jobs that land in each phase',
+			label: 'The main thread going once around the event loop, and the phase each job lands in',
 			ringLabel: 'The event loop as a ring: timers, pending, idle/prepare, poll, check and close, then timers again. poll has a dashed outline.',
-			legend: 'Dashed outline: poll is the only phase that can stop and wait. The other phases run what is ready and move on. When the dashes turn pink, the main thread is asleep. A faded arrow after timers: nothing is left, so the loop stops there.',
+			legend: [
+				'Pink phase: where the main thread is now.',
+				'Nothing pink: the main thread is still running your main script and has not entered the loop yet.',
+				'Dashed outline: poll, the only phase that can stop and wait. Pink dashes: the main thread is asleep in poll.',
+				'Faded arrow after timers: nothing is left, so the loop ends after timers.',
+			],
 			exampleLabel: 'Example',
-			phasesCenter: 'This phase runs',
-			jobCenter: 'The job now',
+			phasesCenter: 'Here the main thread runs',
+			jobCenter: 'This job now',
 			examples: {
 				phases: {
 					option: 'What each phase is for',
 					steps: [
-						{ text: 'timers runs the timers that are due. With those done, the loop knows when the next timer is due, and that is the longest poll may sleep.', value: 'timers that are due' },
-						{ text: 'pending runs the few I/O callbacks that libuv put off, such as a connection that failed at once. libuv runs a callback whose result was known straight away here or right after poll, never inside the function you called, so a callback is always asynchronous.', value: 'I/O callbacks put off' },
-						{ text: 'idle and prepare are libuv’s internal hooks for just before waiting. Your code cannot reach them, which is why the list of phases in part 1 leaves them out. Node.js uses the idle hook to keep poll from waiting: see the setImmediate() example.', value: 'libuv’s own hooks' },
-						{ text: 'poll is the only place the event loop stops and waits. It sits in one operating-system call until I/O finishes or time runs out, then runs the callbacks for the finished I/O. How long it may wait is worked out before it starts: see the other examples.', value: 'wait, then I/O callbacks' },
+						{ text: 'timers runs the timers that are due. With those done, the loop knows when the next timer is due, and that is the longest poll may sleep.', value: 'due timers' },
+						{ text: 'pending runs the few I/O callbacks that libuv put off, such as a connection that failed at once. Even when the result is known straight away, libuv never runs the callback inside the function you called; it keeps it for later, so a callback is always asynchronous.', value: 'put-off I/O callbacks' },
+						{ text: 'idle and prepare are two internal libuv steps just before poll; your code does not use them. idle is only this step’s name, not a sign that the main thread is idle; for what Node.js uses it for, see the setImmediate() example.', value: 'libuv’s own steps' },
+						{ text: 'poll is the only place the event loop may stop and wait. When it has to wait, the main thread sleeps here until a pool thread or the operating system, which do the I/O, reports that some has finished, or until time runs out; then it runs the callbacks. Whether it waits, and for how long, is worked out first: see the other examples.', value: 'I/O callbacks, after waiting' },
 						{ text: 'check runs setImmediate() callbacks. It comes right after poll, so setImmediate() really means “as soon as this batch of I/O is handled”.', value: 'setImmediate() callbacks' },
-						{ text: 'close runs close callbacks, such as a socket’s \'close\' event. Then the loop goes back to timers, and stops after timers if nothing is left.', value: '\'close\' events' },
+						{ text: 'close runs close callbacks, such as a socket’s \'close\' event. Then the loop goes back to timers, and stops after timers if nothing is left.', value: 'close callbacks' },
 					],
 				},
 				timer: {
@@ -363,40 +368,40 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					steps: [
 						{ text: 'The main script calls setTimeout(cb, 100). libuv notes the timer and when it is due; the callback does not run yet, and the main script carries on to its end.', value: 'due in 100 ms' },
 						{ text: 'First turn: the timer is not due, so timers has nothing to run. pending and idle/prepare have nothing for this job either.', value: 'not due yet' },
-						{ text: 'No I/O to handle. Before entering poll, libuv works out that the nearest timer is about 100 ms away, so poll sleeps at most that long: it does not oversleep, and it uses no CPU.', value: 'poll sleeps ~100 ms' },
+						{ text: 'No I/O to handle. Before entering poll, libuv works out that the nearest timer is about 100 ms away, so poll sleeps at most that long: it does not oversleep, and it uses no CPU.', value: 'waiting to be due' },
 						{ text: 'poll wakes, the loop passes check and close, and back at timers the timer is due: the callback runs here. Nothing is left, so the loop stops and the process exits. Measured: the callback ran at about 101 ms.', value: 'callback runs, then exit' },
 					],
 				},
 				file: {
 					option: 'Read a file: fs.readFile(path, cb)',
 					steps: [
-						{ text: 'The main script calls fs.readFile(). Reading a file would block the thread, so Node.js hands it to the thread pool from part 2, and the main thread carries on.', value: 'in the thread pool' },
-						{ text: 'timers, pending and idle/prepare have nothing to do. The file is not read yet and there is no timer, so poll has no time limit: it sleeps until the thread pool says the work is done.', value: 'poll waits for the read' },
+						{ text: 'The main script calls fs.readFile(). Reading a file would block the thread, so Node.js hands it to the thread pool, and the main thread carries on.', value: 'in the thread pool' },
+						{ text: 'timers, pending and idle/prepare have nothing to do. The file is not read yet and there is no timer, so poll has no time limit: it sleeps until the thread pool says the work is done.', value: 'being read in the pool' },
 						{ text: 'The read is done: poll wakes and runs your callback here. For a small file, one readFile() is really 4 thread-pool jobs (open, size, read, close): each time one finishes, poll wakes so Node.js can send the next, and only the last calls your callback. Nothing is left, so the loop stops after this turn.', value: 'callback runs, then exit' },
 					],
 				},
 				server: {
 					option: 'Serve HTTP: http.createServer(cb)',
 					steps: [
-						{ text: 'The main script starts a server. Node.js gives the listening socket to the operating system (kqueue on macOS) to watch, so no thread has to sit and wait for it.', value: 'with the OS' },
-						{ text: 'No timer and nothing else to do: poll waits with no time limit. An idle server sits here without using the CPU.', value: 'poll waits for a request' },
-						{ text: 'A request arrives: the operating system wakes poll, and Node.js reads the data, parses the HTTP and runs your callback here, in poll.', value: 'callback runs' },
-						{ text: 'The server is still open, so the loop does not end: it goes round once more and waits in poll for the next request.', value: 'poll waits again' },
+						{ text: 'The main script starts a server. Node.js gives the listening socket to the operating system (kqueue on macOS) to watch, so no thread has to wait just for it.', value: 'with the OS' },
+						{ text: 'No timer and nothing else to do: poll waits with no time limit. A server with no requests waits here without using the CPU.', value: 'waiting for a request' },
+						{ text: 'A request arrives: the operating system wakes the main thread sleeping in poll, and Node.js reads the data, parses the HTTP and runs your callback here, in poll.', value: 'callback runs' },
+						{ text: 'The server is still open, so the loop does not end: it goes round once more and waits in poll for the next request.', value: 'awaiting next request' },
 					],
 				},
 				immediate: {
 					option: 'Run after I/O: setImmediate(cb)',
 					steps: [
-						{ text: 'The main script calls setImmediate(). The callback joins the check queue, and Node.js turns on its idle hook.', value: 'in the check queue' },
-						{ text: 'The idle hook does nothing itself. It is there because libuv never lets poll wait while an idle hook is on.', value: 'idle hook on' },
-						{ text: 'poll looks once for finished I/O and does not sleep: its wait is 0.', value: 'poll does not wait' },
-						{ text: 'check runs the callback, the queue is empty, and Node.js turns the idle hook off. Nothing is left, so the loop stops after this turn. Measured: the callback ran at 0.13 ms.', value: 'callback runs, then exit' },
+						{ text: 'The main script calls setImmediate(). The callback joins the check queue, and Node.js puts an empty function on the idle step.', value: 'in the check queue' },
+						{ text: 'The empty function does nothing. It is there because libuv never lets poll sleep while idle holds a function; otherwise poll could sleep on, and the check callback would wait too.', value: 'still in the check queue' },
+						{ text: 'poll looks once for finished I/O and does not sleep: its wait is 0.', value: 'next in line' },
+						{ text: 'check runs the callback, the queue is empty, and Node.js takes the empty function off idle. Nothing is left, so the loop stops after this turn. Measured: the callback ran at 0.13 ms.', value: 'callback runs, then exit' },
 					],
 				},
 				close: {
 					option: 'Close a socket: socket.destroy()',
 					steps: [
-						{ text: 'An I/O callback in poll, here the one for a new connection, calls socket.destroy(). libuv stops watching the socket at once, but its memory cannot be freed yet.', value: 'closing' },
+						{ text: 'An I/O callback in poll, here the one for a new connection, calls socket.destroy(). libuv stops watching the socket at once, but its memory cannot be freed yet. To compare the order, the same callback also queues a setImmediate() and a setTimeout(…, 0).', value: 'closing' },
 						{ text: 'check runs a setImmediate() queued in the same callback. Measured: it ran before the \'close\' event, in all 5 runs.', value: 'still closing' },
 						{ text: 'close: libuv calls the callback for the finished close, and Node.js emits the socket’s \'close\' event here. Only now may the memory be freed. Measured: \'close\' came after setImmediate() and before a setTimeout(…, 0) queued with it.', value: '\'close\' event' },
 					],
@@ -413,7 +418,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			done: 'Done',
 			job: 'Job {n}',
 			clock: 'Simulated time: {ms} ms',
-			idle: 'idle',
+			idle: 'asleep',
 			ready: 'Choose a pool size, then run the six jobs.',
 			summary: (threads, waited, ms) =>
 				waited > 0
@@ -478,8 +483,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 						{ text: '你的程式呼叫 http.get(\'http://127.0.0.1:…\')。呼叫立刻返回。' },
 						{ text: 'http 請 libuv 開一條 TCP 連線。主機已經是 IP 位址，不用查詢。' },
 						{
-							text: 'libuv 把 socket 交給作業系統，有資料進來時作業系統會通知。這樣等待不需要執行緒，所以不用執行緒池。',
-							busy: 'libuv 把 socket 交給作業系統，有資料進來時作業系統會通知。這樣等待不需要執行緒，所以執行緒池忙不忙都沒有影響。',
+							text: 'libuv 把 socket 交給作業系統，有資料進來時作業系統會通知。這樣不必派執行緒專門等它，所以不用執行緒池。',
+							busy: 'libuv 把 socket 交給作業系統，有資料進來時作業系統會通知。這樣不必派執行緒專門等它，所以執行緒池忙不忙都沒有影響。',
 						},
 						{ text: '事件迴圈在 poll 階段問作業系統哪些 socket 已就緒。回應已經到了。' },
 						{ text: '事件迴圈執行你的回應 callback。總共約 6 ms，執行緒池忙不忙都一樣。' },
@@ -511,8 +516,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					steps: [
 						{ text: '你的程式呼叫 server.listen()。呼叫立刻返回，你的程式不必等任何用戶端。' },
 						{
-							text: 'http 向 libuv 要一個監聽用的 socket，libuv 把它交給作業系統。作業系統負責接受連線，並把資料留著，等 Node.js 來讀。沒有任何執行緒在等。',
-							busy: 'http 向 libuv 要一個監聽用的 socket，libuv 把它交給作業系統。作業系統負責接受連線，並把資料留著，等 Node.js 來讀。沒有任何執行緒在等，所以執行緒池忙不忙都沒關係。',
+							text: 'http 向 libuv 要一個監聽用的 socket，libuv 把它交給作業系統。作業系統負責接受連線，並把資料留著，等 Node.js 來讀。沒有執行緒專門等它。',
+							busy: 'http 向 libuv 要一個監聽用的 socket，libuv 把它交給作業系統。作業系統負責接受連線，並把資料留著，等 Node.js 來讀。沒有執行緒專門等它，所以執行緒池忙不忙都沒關係。',
 						},
 						{ text: '用戶端送來請求。事件迴圈在 poll 階段從作業系統得知有資料進來。' },
 						{ text: '事件迴圈執行你的請求處理函式。實測：從啟動 curl 用戶端算起約 14 ms，執行緒池忙不忙都一樣。' },
@@ -525,8 +530,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 						{ text: '你的程式呼叫 dns.resolve4(\'example.com\')。呼叫立刻返回。' },
 						{ text: '和 dns.lookup() 不同，dns.resolve4() 不呼叫系統的解析器，而是用 Node.js 內建的 DNS 用戶端，透過 socket 直接向 DNS 伺服器查詢。它不讀 /etc/hosts，所以不能直接取代 dns.lookup()。' },
 						{
-							text: '作業系統在那個 socket 上等回覆。沒有任何執行緒在等。',
-							busy: '作業系統在那個 socket 上等回覆。沒有任何執行緒在等，所以執行緒池忙不忙都沒關係。',
+							text: '作業系統在那個 socket 上等回覆。沒有執行緒專門等它。',
+							busy: '作業系統在那個 socket 上等回覆。沒有執行緒專門等它，所以執行緒池忙不忙都沒關係。',
 						},
 						{ text: '事件迴圈在 poll 階段得知回覆到了。' },
 						{ text: '事件迴圈執行你的 callback。實測：約 6 ms，執行緒池忙不忙都一樣；時間大概多半花在往返 DNS 伺服器。' },
@@ -539,8 +544,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 						{ text: '你的程式呼叫 child_process.spawn(\'echo\')。它立刻傳回一個 ChildProcess 物件。' },
 						{ text: 'libuv 請作業系統啟動這個程式，並把程式的輸出接到一條管線（pipe）。啟動很快，所以這一步就在呼叫裡、在主執行緒上完成。' },
 						{
-							text: '程式以另一個行程執行。作業系統替 libuv 看著管線和這個行程，你的程式沒有任何執行緒在等。',
-							busy: '程式以另一個行程執行。作業系統替 libuv 看著管線和這個行程，你的程式沒有任何執行緒在等，所以執行緒池忙不忙都沒關係。',
+							text: '程式以另一個行程執行。作業系統替 libuv 看著管線和這個行程，沒有執行緒專門等它。',
+							busy: '程式以另一個行程執行。作業系統替 libuv 看著管線和這個行程，沒有執行緒專門等它，所以執行緒池忙不忙都沒關係。',
 						},
 						{ text: '事件迴圈在 poll 階段得知有輸出進來，而且程式已經結束。' },
 						{ text: '事件迴圈執行你的 \'close\' callback。實測：約 4 ms，執行緒池忙不忙都一樣。' },
@@ -579,7 +584,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					option: '計時：setTimeout()',
 					steps: [
 						{ text: '你的程式呼叫 setTimeout(cb, 10)。呼叫立刻返回。' },
-						{ text: '計時器放進事件迴圈自己的清單。不需要執行緒，也不需要作業系統通知：時間由事件迴圈自己算。' },
+						{ text: '計時器放進事件迴圈自己的清單。不必派執行緒專門等它，也不需要作業系統通知：時間由事件迴圈自己算。' },
 						{
 							text: '沒有別的事可做，事件迴圈在 poll 睡著，但最多只睡到計時器到期；它怎麼算出這個時間，見第三篇。',
 							busy: '沒有別的事可做，事件迴圈在 poll 睡著，但最多只睡到計時器到期；它怎麼算出這個時間，見第三篇。執行緒池完全沒有參與。',
@@ -653,16 +658,16 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 		},
 		eventLoop: {
 			label: 'callback 的執行順序，一步一步看',
-			phasesLabel: '事件迴圈的階段',
+			phasesLabel: '事件迴圈的階段（粉紅色：主執行緒現在在這裡）',
 			queues: { tick: 'nextTick 佇列', micro: '微任務佇列（promise）', timers: 'timers（setTimeout）', check: 'check 佇列（setImmediate）' },
 			output: '主控台輸出',
 			steps: [
-				'程式從上往下執行。fs.readFile() 把讀檔交給執行緒池後就返回。程式跑完，事件迴圈開始運作。',
+				'主程式從上往下執行。fs.readFile() 把讀檔交給執行緒池後就返回。主程式跑完，事件迴圈開始運作。',
 				'在 poll 階段，讀檔已經完成，所以事件迴圈執行 readFile 的 callback。',
 				'setTimeout(…, 0) 排定一個計時器：延遲一段時間再執行。延遲 0 會被當成 1 ms。',
 				'setImmediate() 把 callback 排進 check 階段：等事件迴圈處理完已就緒的 I/O 再執行。',
-				'這個 promise 已經 resolve，所以 .then() 把 callback 放進微任務佇列：目前的程式一結束就執行。',
-				'process.nextTick() 把 callback 放進 nextTick 佇列：目前的程式一結束就執行，比 promise 還早。',
+				'這個 promise 已經 resolve，所以 .then() 把 callback 放進微任務佇列：這個 readFile callback 一結束就執行。',
+				'process.nextTick() 把 callback 放進 nextTick 佇列：這個 readFile callback 一結束就執行，比 promise 還早。',
 				'console.log() 立刻執行，印出 callback。',
 				'readFile 的 callback 結束。在其他事情之前，Node.js 先清空 nextTick 佇列：第 7 行的 callback 印出 nextTick。',
 				'接著清空微任務佇列：第 6 行的 callback 印出 promise。每個 callback 結束後都會這樣做，不是每個階段才做一次。',
@@ -672,22 +677,27 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			],
 		},
 		loopTurn: {
-			label: '事件迴圈的一輪，以及各種工作落在哪個階段',
+			label: '主執行緒走一輪事件迴圈，以及各種工作落在哪個階段',
 			ringLabel: '事件迴圈畫成一個圈：timers、pending、idle/prepare、poll、check、close，再回到 timers。poll 外面有一圈虛線。',
-			legend: '虛線框：poll 是唯一會停下來等的階段，其他階段只執行已準備好的事，做完就往下走。虛線變粉紅時，主執行緒正在睡。timers 之後的箭頭變淡：什麼都不剩，事件迴圈就停在那裡。',
+			legend: [
+				'粉紅色的階段：主執行緒現在在這裡。',
+				'沒有粉紅色：主執行緒還在跑主程式，還沒進入事件迴圈。',
+				'虛線框：poll，唯一會停下來等的階段。虛線變粉紅：主執行緒正在 poll 裡睡。',
+				'timers 之後的箭頭變淡：什麼都不剩，事件迴圈走完 timers 就結束。',
+			],
 			exampleLabel: '範例',
-			phasesCenter: '這個階段執行',
+			phasesCenter: '主執行緒在這一步執行',
 			jobCenter: '這個工作現在',
 			examples: {
 				phases: {
 					option: '各階段的用途',
 					steps: [
 						{ text: 'timers 執行已到期的計時器。先處理完它們，事件迴圈才知道下一個計時器何時到期，這個時間就是 poll 最多能睡多久。', value: '到期的計時器' },
-						{ text: 'pending 執行 libuv 延後的少數 I/O callback，例如一開始就失敗的連線。結果當下就知道的操作，libuv 也會把它的 callback 留到這裡或 poll 之後才執行，不在你呼叫的函式裡直接執行，所以 callback 一定是非同步的。', value: '延後的 I/O callback' },
-						{ text: 'idle 和 prepare 是 libuv 在等待之前的內部鉤子（hook）。你的程式碰不到它們，所以第一篇的階段列表沒有列出。Node.js 用 idle 鉤子讓 poll 不等，見範例 setImmediate()。', value: 'libuv 內部鉤子' },
-						{ text: 'poll 是事件迴圈唯一會停下來等的地方。它停在一個作業系統呼叫裡，直到有 I/O 完成或時間到，醒來後執行已完成 I/O 的 callback。最多等多久，進來之前就算好了，見其他範例。', value: '等待，再執行 I/O callback' },
+						{ text: 'pending 執行 libuv 延後的少數 I/O callback，例如一開始就失敗的連線。就算結果當下就知道，libuv 也不在你呼叫的函式裡直接執行 callback，而是留到之後，所以 callback 一定是非同步的。', value: '延後的 I/O callback' },
+						{ text: 'idle 和 prepare 是 libuv 在 poll 之前的兩個內部步驟，你的程式用不到。idle 只是這一步的名字，不代表主執行緒閒著；Node.js 拿它做什麼，見範例 setImmediate()。', value: 'libuv 的內部步驟' },
+						{ text: 'poll 是事件迴圈唯一可能停下來等的地方。需要等時，主執行緒在這裡睡，直到執行緒池或作業系統（I/O 是它們做的）通知有 I/O 完成，或時間到；醒來後執行對應的 callback。要不要等、最多等多久，進來之前就算好了，見其他範例。', value: 'I/O callback（先等通知）' },
 						{ text: 'check 執行 setImmediate() 的 callback。它緊接在 poll 之後，所以 setImmediate() 的意思其實是「這批 I/O 一處理完就執行」。', value: 'setImmediate() 的 callback' },
-						{ text: 'close 執行關閉時的 callback，例如 socket 的 \'close\' 事件。接著回到 timers；timers 之後如果什麼都不剩，事件迴圈就結束。', value: '\'close\' 事件' },
+						{ text: 'close 執行關閉時的 callback，例如 socket 的 \'close\' 事件。接著回到 timers；timers 之後如果什麼都不剩，事件迴圈就結束。', value: '關閉時的 callback' },
 					],
 				},
 				timer: {
@@ -695,40 +705,40 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					steps: [
 						{ text: '主程式呼叫 setTimeout(cb, 100)。libuv 記下這個計時器和它的到期時間；callback 還不執行，主程式繼續跑完。', value: '100 ms 後到期' },
 						{ text: '第一輪：計時器還沒到期，timers 沒有東西可執行。pending、idle/prepare 也沒有這個工作的事。', value: '還沒到期' },
-						{ text: '沒有 I/O 要處理。進 poll 之前，libuv 算出最近的計時器還有約 100 ms，所以 poll 最多睡這麼久：不會睡過頭，也不占 CPU。', value: 'poll 睡約 100 ms' },
+						{ text: '沒有 I/O 要處理。進 poll 之前，libuv 算出最近的計時器還有約 100 ms，所以 poll 最多睡這麼久：不會睡過頭，也不占 CPU。', value: '等到期' },
 						{ text: 'poll 醒來，經過 check、close，回到 timers：計時器到期，callback 在這裡執行。沒有剩下的工作，事件迴圈結束，程式退出。實測：callback 在約 101 ms 時執行。', value: 'callback 執行，然後結束' },
 					],
 				},
 				file: {
 					option: '讀檔：fs.readFile(path, cb)',
 					steps: [
-						{ text: '主程式呼叫 fs.readFile()。讀檔會卡住執行緒，所以 Node.js 把它交給第二篇的執行緒池，主執行緒繼續往下。', value: '在執行緒池' },
-						{ text: 'timers、pending、idle/prepare 都沒事。檔案還沒讀完，也沒有計時器，所以 poll 沒有時間上限，一直睡到執行緒池通知完成。', value: 'poll 等讀完' },
-						{ text: '讀完了：poll 醒來，在這裡執行你的 callback。讀小檔案時，一次 readFile() 其實是 4 個執行緒池工作（開檔、查大小、讀取、關檔）：每完成一個，poll 都醒來讓 Node.js 發出下一個，最後一個完成才呼叫你的 callback。沒有剩下的工作，這一輪走完就結束。', value: 'callback 執行，然後結束' },
+						{ text: '主程式呼叫 fs.readFile()。讀檔會卡住執行緒，所以 Node.js 把它交給執行緒池，主執行緒繼續往下。', value: '在執行緒池' },
+						{ text: 'timers、pending、idle/prepare 都沒事。檔案還沒讀完，也沒有計時器，所以 poll 沒有時間上限，一直睡到執行緒池通知完成。', value: '在執行緒池讀檔' },
+						{ text: '讀完了：poll 醒來，在這裡執行你的 callback。讀小檔案時，一次 readFile() 其實是 4 個執行緒池工作（開檔、查大小、讀內容、關檔）：每完成一個，poll 都醒來讓 Node.js 發出下一個，最後一個完成才呼叫你的 callback。沒有剩下的工作，這一輪走完就結束。', value: 'callback 執行，然後結束' },
 					],
 				},
 				server: {
 					option: 'HTTP 伺服器：http.createServer(cb)',
 					steps: [
-						{ text: '主程式啟動伺服器。Node.js 把監聽的 socket 交給作業系統（macOS 上是 kqueue）看著，不需要任何執行緒在旁邊等。', value: '交給作業系統' },
-						{ text: '沒有計時器，也沒有其他事：poll 沒有時間上限地等。閒置的伺服器就停在這裡，不占 CPU。', value: 'poll 等請求' },
-						{ text: '請求到了：作業系統叫醒 poll，Node.js 讀出資料、解析 HTTP，在 poll 裡執行你的 callback。', value: 'callback 執行' },
-						{ text: '伺服器還開著，所以事件迴圈不會結束：繞完一圈，又回到 poll 等下一個請求。', value: 'poll 再等下一個' },
+						{ text: '主程式啟動伺服器。Node.js 把監聽的 socket 交給作業系統（macOS 上是 kqueue）看著，不必派執行緒專門等它。', value: '交給作業系統' },
+						{ text: '沒有計時器，也沒有其他事：poll 沒有時間上限地等。沒有請求的伺服器就停在這裡，不占 CPU。', value: '等請求' },
+						{ text: '請求到了：作業系統叫醒在 poll 睡的主執行緒，Node.js 讀出資料、解析 HTTP，在 poll 裡執行你的 callback。', value: 'callback 執行' },
+						{ text: '伺服器還開著，所以事件迴圈不會結束：繞完一圈，又回到 poll 等下一個請求。', value: '等下一個請求' },
 					],
 				},
 				immediate: {
 					option: 'I/O 之後執行：setImmediate(cb)',
 					steps: [
-						{ text: '主程式呼叫 setImmediate()。callback 排進 check 的佇列，Node.js 同時啟用 idle 鉤子。', value: '在 check 佇列' },
-						{ text: 'idle 鉤子本身什麼都不做。它存在的用處是：只要 idle 鉤子啟用中，libuv 就不讓 poll 等。', value: 'idle 鉤子啟用中' },
-						{ text: 'poll 只看一眼有沒有已完成的 I/O，不睡：它的等待時間是 0。', value: 'poll 不等' },
-						{ text: 'check 執行 callback，佇列空了，Node.js 關掉 idle 鉤子。沒有剩下的工作，這一輪走完就結束。實測：callback 在 0.13 ms 時執行。', value: 'callback 執行，然後結束' },
+						{ text: '主程式呼叫 setImmediate()。callback 排進 check 的佇列，Node.js 同時在 idle 掛上一個空函式。', value: '在 check 佇列' },
+						{ text: '這個空函式什麼都不做。用處是：只要 idle 掛著函式，libuv 就不讓 poll 睡。不然 poll 可能一直睡，check 裡的 callback 就得跟著等。', value: '還在 check 佇列' },
+						{ text: 'poll 只看一眼有沒有已完成的 I/O，不睡：它的等待時間是 0。', value: '馬上輪到' },
+						{ text: 'check 執行 callback，佇列空了，Node.js 把 idle 的空函式拿掉。沒有剩下的工作，這一輪走完就結束。實測：callback 在 0.13 ms 時執行。', value: 'callback 執行，然後結束' },
 					],
 				},
 				close: {
 					option: '關閉 socket：socket.destroy()',
 					steps: [
-						{ text: 'poll 裡的一個 I/O callback（這裡是新連線的 callback）呼叫 socket.destroy()。libuv 立刻停止看著這個 socket，但它的記憶體還不能釋放。', value: '關閉中' },
+						{ text: 'poll 裡的一個 I/O callback（這裡是新連線的 callback）呼叫 socket.destroy()。libuv 立刻停止看著這個 socket，但它的記憶體還不能釋放。為了比較順序，這個 callback 也排了一個 setImmediate() 和一個 setTimeout(…, 0)。', value: '關閉中' },
 						{ text: 'check 執行同一個 callback 裡排的 setImmediate()。實測：5 次執行中，它每次都比 \'close\' 事件早。', value: '還在關閉中' },
 						{ text: 'close：libuv 呼叫「關閉完成」的 callback，Node.js 在這裡發出 socket 的 \'close\' 事件，到這時記憶體才可以釋放。實測：\'close\' 在 setImmediate() 之後、同時排的 setTimeout(…, 0) 之前。', value: '\'close\' 事件' },
 					],
@@ -745,7 +755,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			done: '完成',
 			job: '工作 {n}',
 			clock: '模擬時間：{ms} ms',
-			idle: '閒置',
+			idle: '睡著',
 			ready: '選一個執行緒池大小，再執行六個工作。',
 			summary: (threads, waited, ms) =>
 				waited > 0
@@ -781,7 +791,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 				os: '操作系统',
 				osSub: '做实际的 I/O，并告诉 libuv 什么已就绪',
 			},
-			waiting: '等待空闲线程',
+			waiting: '等待空出的线程',
 			scenarios: [
 				{
 					id: 'file',
@@ -810,8 +820,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 						{ text: '你的代码调用 http.get(\'http://127.0.0.1:…\')。调用立即返回。' },
 						{ text: 'http 请 libuv 建立一个 TCP 连接。主机已经是 IP 地址，不需要查询。' },
 						{
-							text: 'libuv 把 socket 交给操作系统，有数据到达时操作系统会通知。这样等待不需要线程，所以不用线程池。',
-							busy: 'libuv 把 socket 交给操作系统，有数据到达时操作系统会通知。这样等待不需要线程，所以线程池忙不忙都没有影响。',
+							text: 'libuv 把 socket 交给操作系统，有数据到达时操作系统会通知。这样不必派线程专门等它，所以不用线程池。',
+							busy: 'libuv 把 socket 交给操作系统，有数据到达时操作系统会通知。这样不必派线程专门等它，所以线程池忙不忙都没有影响。',
 						},
 						{ text: '事件循环在 poll 阶段询问操作系统哪些 socket 已就绪。响应已经到达。' },
 						{ text: '事件循环执行你的响应回调。总共约 6 ms，线程池忙不忙都一样。' },
@@ -843,8 +853,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					steps: [
 						{ text: '你的代码调用 server.listen()。调用立即返回，你的代码不必等任何客户端。' },
 						{
-							text: 'http 向 libuv 要一个监听用的 socket，libuv 把它交给操作系统。操作系统负责接受连接，并把数据留着，等 Node.js 来读。没有任何线程在等。',
-							busy: 'http 向 libuv 要一个监听用的 socket，libuv 把它交给操作系统。操作系统负责接受连接，并把数据留着，等 Node.js 来读。没有任何线程在等，所以线程池忙不忙都没关系。',
+							text: 'http 向 libuv 要一个监听用的 socket，libuv 把它交给操作系统。操作系统负责接受连接，并把数据留着，等 Node.js 来读。没有线程专门等它。',
+							busy: 'http 向 libuv 要一个监听用的 socket，libuv 把它交给操作系统。操作系统负责接受连接，并把数据留着，等 Node.js 来读。没有线程专门等它，所以线程池忙不忙都没关系。',
 						},
 						{ text: '客户端发来请求。事件循环在 poll 阶段从操作系统得知有数据进来。' },
 						{ text: '事件循环执行你的请求处理函数。实测：从启动 curl 客户端算起约 14 ms，线程池忙不忙都一样。' },
@@ -857,8 +867,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 						{ text: '你的代码调用 dns.resolve4(\'example.com\')。调用立即返回。' },
 						{ text: '和 dns.lookup() 不同，dns.resolve4() 不调用系统的解析器，而是用 Node.js 内置的 DNS 客户端，通过 socket 直接向 DNS 服务器查询。它不读 /etc/hosts，所以不能直接替代 dns.lookup()。' },
 						{
-							text: '操作系统在那个 socket 上等回复。没有任何线程在等。',
-							busy: '操作系统在那个 socket 上等回复。没有任何线程在等，所以线程池忙不忙都没关系。',
+							text: '操作系统在那个 socket 上等回复。没有线程专门等它。',
+							busy: '操作系统在那个 socket 上等回复。没有线程专门等它，所以线程池忙不忙都没关系。',
 						},
 						{ text: '事件循环在 poll 阶段得知回复到了。' },
 						{ text: '事件循环执行你的回调。实测：约 6 ms，线程池忙不忙都一样；时间大概多半花在往返 DNS 服务器。' },
@@ -871,8 +881,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 						{ text: '你的代码调用 child_process.spawn(\'echo\')。它立即返回一个 ChildProcess 对象。' },
 						{ text: 'libuv 请操作系统启动这个程序，并把程序的输出接到一条管道（pipe）。启动很快，所以这一步就在调用里、在主线程上完成。' },
 						{
-							text: '程序以另一个进程运行。操作系统替 libuv 盯着管道和这个进程，你的程序没有任何线程在等。',
-							busy: '程序以另一个进程运行。操作系统替 libuv 盯着管道和这个进程，你的程序没有任何线程在等，所以线程池忙不忙都没关系。',
+							text: '程序以另一个进程运行。操作系统替 libuv 盯着管道和这个进程，没有线程专门等它。',
+							busy: '程序以另一个进程运行。操作系统替 libuv 盯着管道和这个进程，没有线程专门等它，所以线程池忙不忙都没关系。',
 						},
 						{ text: '事件循环在 poll 阶段得知有输出进来，而且程序已经结束。' },
 						{ text: '事件循环执行你的 \'close\' 回调。实测：约 4 ms，线程池忙不忙都一样。' },
@@ -911,7 +921,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					option: '计时：setTimeout()',
 					steps: [
 						{ text: '你的代码调用 setTimeout(cb, 10)。调用立即返回。' },
-						{ text: '定时器放进事件循环自己的列表。不需要线程，也不需要操作系统通知：时间由事件循环自己算。' },
+						{ text: '定时器放进事件循环自己的列表。不必派线程专门等它，也不需要操作系统通知：时间由事件循环自己算。' },
 						{
 							text: '没有别的事可做，事件循环在 poll 睡着，但最多只睡到定时器到期；它怎么算出这个时间，见第三篇。',
 							busy: '没有别的事可做，事件循环在 poll 睡着，但最多只睡到定时器到期；它怎么算出这个时间，见第三篇。线程池完全没有参与。',
@@ -985,16 +995,16 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 		},
 		eventLoop: {
 			label: '回调的执行顺序，一步一步看',
-			phasesLabel: '事件循环的阶段',
+			phasesLabel: '事件循环的阶段（粉红色：主线程现在在这里）',
 			queues: { tick: 'nextTick 队列', micro: '微任务队列（promise）', timers: 'timers（setTimeout）', check: 'check 队列（setImmediate）' },
 			output: '控制台输出',
 			steps: [
-				'脚本从上到下执行。fs.readFile() 把读文件交给线程池后就返回。脚本执行完，事件循环开始运转。',
+				'主脚本从上到下执行。fs.readFile() 把读文件交给线程池后就返回。主脚本执行完，事件循环开始运转。',
 				'在 poll 阶段，读文件已经完成，所以事件循环执行 readFile 的回调。',
 				'setTimeout(…, 0) 安排一个定时器：延迟一段时间再执行。延迟 0 会被当作 1 ms。',
 				'setImmediate() 把回调排进 check 阶段：等事件循环处理完已就绪的 I/O 再执行。',
-				'这个 promise 已经 resolve，所以 .then() 把回调放进微任务队列：当前代码一结束就执行。',
-				'process.nextTick() 把回调放进 nextTick 队列：当前代码一结束就执行，比 promise 还早。',
+				'这个 promise 已经 resolve，所以 .then() 把回调放进微任务队列：这个 readFile 回调一结束就执行。',
+				'process.nextTick() 把回调放进 nextTick 队列：这个 readFile 回调一结束就执行，比 promise 还早。',
 				'console.log() 立即执行，打印 callback。',
 				'readFile 的回调返回。在其他事情之前，Node.js 先清空 nextTick 队列：第 7 行的回调打印 nextTick。',
 				'接着清空微任务队列：第 6 行的回调打印 promise。每个回调结束后都会这样做，而不是每个阶段才做一次。',
@@ -1004,22 +1014,27 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			],
 		},
 		loopTurn: {
-			label: '事件循环的一轮，以及各种任务落在哪个阶段',
+			label: '主线程走一轮事件循环，以及各种任务落在哪个阶段',
 			ringLabel: '事件循环画成一个圈：timers、pending、idle/prepare、poll、check、close，再回到 timers。poll 外面有一圈虚线。',
-			legend: '虚线框：poll 是唯一会停下来等的阶段，其他阶段只执行已准备好的事，做完就往下走。虚线变粉红时，主线程正在睡。timers 之后的箭头变淡：什么都不剩，事件循环就停在那里。',
+			legend: [
+				'粉红色的阶段：主线程现在在这里。',
+				'没有粉红色：主线程还在运行主脚本，还没进入事件循环。',
+				'虚线框：poll，唯一会停下来等的阶段。虚线变粉红：主线程正在 poll 里睡。',
+				'timers 之后的箭头变淡：什么都不剩，事件循环走完 timers 就结束。',
+			],
 			exampleLabel: '示例',
-			phasesCenter: '这个阶段执行',
+			phasesCenter: '主线程在这一步执行',
 			jobCenter: '这个任务现在',
 			examples: {
 				phases: {
 					option: '各阶段的用途',
 					steps: [
 						{ text: 'timers 执行已到期的定时器。先处理完它们，事件循环才知道下一个定时器何时到期，这个时间就是 poll 最多能睡多久。', value: '到期的定时器' },
-						{ text: 'pending 执行 libuv 推迟的少数 I/O 回调，例如一开始就失败的连接。结果当下就知道的操作，libuv 也会把它的回调留到这里或 poll 之后才执行，不在你调用的函数里直接执行，所以回调一定是异步的。', value: '推迟的 I/O 回调' },
-						{ text: 'idle 和 prepare 是 libuv 在等待之前的内部钩子（hook）。你的代码碰不到它们，所以第一篇的阶段列表没有列出。Node.js 用 idle 钩子让 poll 不等，见示例 setImmediate()。', value: 'libuv 内部钩子' },
-						{ text: 'poll 是事件循环唯一会停下来等的地方。它停在一个操作系统调用里，直到有 I/O 完成或时间到，醒来后执行已完成 I/O 的回调。最多等多久，进来之前就算好了，见其他示例。', value: '等待，再执行 I/O 回调' },
+						{ text: 'pending 执行 libuv 推迟的少数 I/O 回调，例如一开始就失败的连接。就算结果当下就知道，libuv 也不在你调用的函数里直接执行回调，而是留到之后，所以回调一定是异步的。', value: '推迟的 I/O 回调' },
+						{ text: 'idle 和 prepare 是 libuv 在 poll 之前的两个内部步骤，你的代码用不到。idle 只是这一步的名字，不代表主线程空闲；Node.js 拿它做什么，见示例 setImmediate()。', value: 'libuv 的内部步骤' },
+						{ text: 'poll 是事件循环唯一可能停下来等的地方。需要等时，主线程在这里睡，直到线程池或操作系统（I/O 是它们做的）通知有 I/O 完成，或时间到；醒来后执行对应的回调。要不要等、最多等多久，进来之前就算好了，见其他示例。', value: 'I/O 回调（先等通知）' },
 						{ text: 'check 执行 setImmediate() 的回调。它紧接在 poll 之后，所以 setImmediate() 的意思其实是“这批 I/O 一处理完就执行”。', value: 'setImmediate() 的回调' },
-						{ text: 'close 执行关闭时的回调，例如 socket 的 \'close\' 事件。接着回到 timers；timers 之后如果什么都不剩，事件循环就结束。', value: '\'close\' 事件' },
+						{ text: 'close 执行关闭时的回调，例如 socket 的 \'close\' 事件。接着回到 timers；timers 之后如果什么都不剩，事件循环就结束。', value: '关闭时的回调' },
 					],
 				},
 				timer: {
@@ -1027,40 +1042,40 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					steps: [
 						{ text: '主脚本调用 setTimeout(cb, 100)。libuv 记下这个定时器和它的到期时间；回调还不执行，主脚本继续跑完。', value: '100 ms 后到期' },
 						{ text: '第一轮：定时器还没到期，timers 没有东西可执行。pending、idle/prepare 也没有这个任务的事。', value: '还没到期' },
-						{ text: '没有 I/O 要处理。进 poll 之前，libuv 算出最近的定时器还有约 100 ms，所以 poll 最多睡这么久：不会睡过头，也不占用 CPU。', value: 'poll 睡约 100 ms' },
+						{ text: '没有 I/O 要处理。进 poll 之前，libuv 算出最近的定时器还有约 100 ms，所以 poll 最多睡这么久：不会睡过头，也不占用 CPU。', value: '等到期' },
 						{ text: 'poll 醒来，经过 check、close，回到 timers：定时器到期，回调在这里执行。没有剩下的任务，事件循环结束，进程退出。实测：回调在约 101 ms 时执行。', value: '回调执行，然后结束' },
 					],
 				},
 				file: {
 					option: '读文件：fs.readFile(path, cb)',
 					steps: [
-						{ text: '主脚本调用 fs.readFile()。读文件会阻塞线程，所以 Node.js 把它交给第二篇的线程池，主线程继续往下。', value: '在线程池' },
-						{ text: 'timers、pending、idle/prepare 都没事。文件还没读完，也没有定时器，所以 poll 没有时间上限，一直睡到线程池通知完成。', value: 'poll 等读完' },
-						{ text: '读完了：poll 醒来，在这里执行你的回调。读小文件时，一次 readFile() 其实是 4 个线程池任务（打开、查大小、读取、关闭）：每完成一个，poll 都醒来让 Node.js 发出下一个，最后一个完成才调用你的回调。没有剩下的任务，这一轮走完就结束。', value: '回调执行，然后结束' },
+						{ text: '主脚本调用 fs.readFile()。读文件会阻塞线程，所以 Node.js 把它交给线程池，主线程继续往下。', value: '在线程池' },
+						{ text: 'timers、pending、idle/prepare 都没事。文件还没读完，也没有定时器，所以 poll 没有时间上限，一直睡到线程池通知完成。', value: '在线程池读文件' },
+						{ text: '读完了：poll 醒来，在这里执行你的回调。读小文件时，一次 readFile() 其实是 4 个线程池任务（打开文件、查大小、读内容、关闭文件）：每完成一个，poll 都醒来让 Node.js 发出下一个，最后一个完成才调用你的回调。没有剩下的任务，这一轮走完就结束。', value: '回调执行，然后结束' },
 					],
 				},
 				server: {
 					option: 'HTTP 服务器：http.createServer(cb)',
 					steps: [
-						{ text: '主脚本启动服务器。Node.js 把监听的 socket 交给操作系统（macOS 上是 kqueue）盯着，不需要任何线程在旁边等。', value: '交给操作系统' },
-						{ text: '没有定时器，也没有其他事：poll 没有时间上限地等。空闲的服务器就停在这里，不占用 CPU。', value: 'poll 等请求' },
-						{ text: '请求到了：操作系统唤醒 poll，Node.js 读出数据、解析 HTTP，在 poll 里执行你的回调。', value: '回调执行' },
-						{ text: '服务器还开着，所以事件循环不会结束：绕完一圈，又回到 poll 等下一个请求。', value: 'poll 再等下一个' },
+						{ text: '主脚本启动服务器。Node.js 把监听的 socket 交给操作系统（macOS 上是 kqueue）盯着，不必派线程专门等它。', value: '交给操作系统' },
+						{ text: '没有定时器，也没有其他事：poll 没有时间上限地等。没有请求的服务器就停在这里，不占用 CPU。', value: '等请求' },
+						{ text: '请求到了：操作系统唤醒在 poll 睡的主线程，Node.js 读出数据、解析 HTTP，在 poll 里执行你的回调。', value: '回调执行' },
+						{ text: '服务器还开着，所以事件循环不会结束：绕完一圈，又回到 poll 等下一个请求。', value: '等下一个请求' },
 					],
 				},
 				immediate: {
 					option: 'I/O 之后执行：setImmediate(cb)',
 					steps: [
-						{ text: '主脚本调用 setImmediate()。回调排进 check 的队列，Node.js 同时启用 idle 钩子。', value: '在 check 队列' },
-						{ text: 'idle 钩子本身什么都不做。它存在的用处是：只要 idle 钩子处于启用状态，libuv 就不让 poll 等。', value: 'idle 钩子已启用' },
-						{ text: 'poll 只看一眼有没有已完成的 I/O，不睡：它的等待时间是 0。', value: 'poll 不等' },
-						{ text: 'check 执行回调，队列空了，Node.js 关掉 idle 钩子。没有剩下的任务，这一轮走完就结束。实测：回调在 0.13 ms 时执行。', value: '回调执行，然后结束' },
+						{ text: '主脚本调用 setImmediate()。回调排进 check 的队列，Node.js 同时在 idle 挂上一个空函数。', value: '在 check 队列' },
+						{ text: '这个空函数什么都不做。用处是：只要 idle 挂着函数，libuv 就不让 poll 睡。不然 poll 可能一直睡，check 里的回调就得跟着等。', value: '还在 check 队列' },
+						{ text: 'poll 只看一眼有没有已完成的 I/O，不睡：它的等待时间是 0。', value: '马上轮到' },
+						{ text: 'check 执行回调，队列空了，Node.js 把 idle 的空函数拿掉。没有剩下的任务，这一轮走完就结束。实测：回调在 0.13 ms 时执行。', value: '回调执行，然后结束' },
 					],
 				},
 				close: {
 					option: '关闭 socket：socket.destroy()',
 					steps: [
-						{ text: 'poll 里的一个 I/O 回调（这里是新连接的回调）调用 socket.destroy()。libuv 立刻停止盯着这个 socket，但它的内存还不能释放。', value: '关闭中' },
+						{ text: 'poll 里的一个 I/O 回调（这里是新连接的回调）调用 socket.destroy()。libuv 立刻停止盯着这个 socket，但它的内存还不能释放。为了比较顺序，这个回调也排了一个 setImmediate() 和一个 setTimeout(…, 0)。', value: '关闭中' },
 						{ text: 'check 执行同一个回调里排的 setImmediate()。实测：5 次运行中，它每次都比 \'close\' 事件早。', value: '还在关闭中' },
 						{ text: 'close：libuv 调用“关闭完成”的回调，Node.js 在这里发出 socket 的 \'close\' 事件，到这时内存才可以释放。实测：\'close\' 在 setImmediate() 之后、同时排的 setTimeout(…, 0) 之前。', value: '\'close\' 事件' },
 					],
@@ -1077,15 +1092,15 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			done: '完成',
 			job: '任务 {n}',
 			clock: '模拟时间：{ms} ms',
-			idle: '空闲',
+			idle: '睡眠',
 			ready: '选一个线程池大小，再运行六个任务。',
 			summary: (threads, waited, ms) =>
 				waited > 0
-					? `${threads} 个线程：六个任务中有 ${waited} 个在队列里等待空闲线程，就是第一篇里拖慢 fs.readFile() 的那种等待。约 ${ms} ms 后全部完成。`
+					? `${threads} 个线程：六个任务中有 ${waited} 个在队列里等待空出的线程，就是第一篇里拖慢 fs.readFile() 的那种等待。约 ${ms} ms 后全部完成。`
 					: `${threads} 个线程：没有任务需要等，所以六个任务约 ${ms} ms 后全部完成，比四个线程时早，不过每个任务最多花到约 100 ms，而不是约 70 ms。`,
 		},
 		blocking: {
-			label: '一个慢循环卡住所有事情：100\u00a0ms 定时器在有、没有 600\u00a0ms 循环时的区别',
+			label: '一个慢循环阻塞所有事情：100\u00a0ms 定时器在有、没有 600\u00a0ms 循环时的区别',
 			toggle: '在 250\u00a0ms 加入一个 600\u00a0ms 的循环',
 			axis: '开始后的时间（ms）。每个实心点是一次触发。',
 			busy: '忙循环',

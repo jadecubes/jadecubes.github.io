@@ -25,23 +25,28 @@ The whole series uses these terms.
 
 **Main thread.** The thread that runs your JavaScript. All your code runs on it, one line after another, so while it is busy with one piece of code, the rest of your JavaScript waits.
 
+**Blocking.** A blocking call does not return until its work is done; meanwhile the thread that made it can do nothing else. `fs.readFileSync()` is one.
+
+**Socket.** The endpoint a program sends and receives network data through, such as either end of an HTTP connection. The operating system can tell a program when data arrives on a socket.
+
 **libuv.** The C library that Node.js uses for everything asynchronous: the event loop, the thread pool, and talking to the operating system. See the [libuv design overview](https://docs.libuv.org/en/v1.x/design.html).
 
-**Event loop.** A loop on the Node.js main thread that waits for finished work and runs the callbacks attached to it. Each turn goes through the same phases in order, then starts again:
+**Thread pool.** A small set of threads, four by default, that libuv keeps for work that would otherwise block the main thread, such as reading a file or hashing a password. It never runs your JavaScript. The function you call decides whether work goes to the pool: `fs.readFile()` sends the read there, while `fs.readFileSync()` reads on the main thread.
+
+**Event loop.** A loop on the Node.js main thread that waits for news that work has finished, then runs the callbacks attached to it. Each turn goes through the same phases in order, then starts again:
 
 - **timers** runs the `setTimeout()` and `setInterval()` callbacks that are due.
 - **pending** runs a few I/O callbacks that libuv put off, such as some network errors.
-- **poll** waits for I/O and runs its callbacks, such as a finished file read or a response that has arrived.
+- **idle/prepare** are libuv's internal steps just before poll. Your code cannot use them.
+- **poll** waits for news that I/O has finished, then runs its callbacks, such as for a finished file read or a response that has arrived. The I/O itself is done by a pool thread or the operating system.
 - **check** runs `setImmediate()` callbacks.
 - **close** runs close callbacks, such as a socket's `'close'` event.
-
-**Thread pool.** A small set of threads, four by default, that libuv keeps for work that would otherwise block the main thread, such as reading a file or hashing a password. It never runs your JavaScript. The function you call decides whether work goes to the pool: `fs.readFile()` sends the read there, while `fs.readFileSync()` reads on the main thread.
 
 **Microtask.** A callback that runs as soon as the current callback ends, before the event loop moves on. The callback you pass to a resolved promise's `.then()` is one. `process.nextTick()` callbacks run at the same moment from their own queue, just before the microtasks.
 
 ## Where a Call Goes
 
-When you call `fs.readFile()` or `http.get()`, the call returns straight away and your next line runs. The waiting happens somewhere else, and where depends on what the operating system offers. For a socket, the operating system can tell libuv when data arrives, so no thread has to wait. For a file, libuv has no such notice it can rely on across systems, so a pool thread makes the blocking call and waits instead, and the main thread stays free. (For a small file, `fs.readFile()` actually sends four such jobs to the pool in turn, to open the file, look up its size, read it and close it; the diagram shows them as one.)
+When you call `fs.readFile()` or `http.get()`, the call returns straight away and your next line runs. The waiting happens somewhere else, and where depends on what the operating system offers. For a socket, the operating system can tell libuv when data arrives, so no thread has to wait just for it. For a file, libuv has no such notice it can rely on across systems, so a pool thread makes the blocking call and waits instead, and the main thread stays free. (For a small file, `fs.readFile()` actually sends four such jobs to the pool in turn, to open the file, look up its size, read it and close it; the diagram shows them as one.)
 
 Pick a call from the list below and step through it. Then tick the box, which keeps all four pool threads busy with `crypto.pbkdf2()`, a deliberately slow hashing function that runs on the pool, and step through the same call again.
 
@@ -49,7 +54,7 @@ Pick a call from the list below and step through it. Then tick the box, which ke
 
 The calls wait in different places, and that decides whether a busy pool slows them down:
 
-| Call | Where it waits | Pool free → busy |
+| Call | Where it waits | Time with pool free → busy |
 |---|---|---|
 | `fs.readFile()` | a pool thread | < 1 → 400 ms |
 | `http.get()` to `127.0.0.1` | the operating system | 6 → 6 ms |
@@ -65,7 +70,7 @@ The calls wait in different places, and that decides whether a busy pool slows t
 | <code>fs.<wbr />readFileSync()</code> | the main thread itself | 0.1 → 0.1 ms |
 | `JSON.parse()` of 10 MB | the main thread itself | 42 → 44 ms |
 
-*Median of five runs, each call measured on its own: the time until the callback ran, or for the last two rows, which have no callback, until the call returned. The HTTP calls went to a local HTTP server; the server row counts from starting a curl client, the `fs.watch()` row from writing the file, and the signal came from another process. With the pool busy, single runs of the slow calls finished after about 340 to 520 ms, once the first `crypto.pbkdf2()` freed a thread. Each `crypto.pbkdf2()` call used 1.5 million iterations and took about 400 ms.*
+*Median of five runs, each call measured on its own: the time until the callback ran, or for the last two rows, which have no callback, until the call returned. The HTTP calls went to a local HTTP server; the server row counts from starting a curl client, the `fs.watch()` row from writing the file, and the signal came from another process. With the pool busy, single runs of the calls that slowed down finished after about 340 to 520 ms, once the first `crypto.pbkdf2()` freed a thread. Each `crypto.pbkdf2()` call used 1.5 million iterations and took about 400 ms.*
 
 The `localhost` row is the one to notice: it is a network call too, yet with a host name it slows down while the pool is busy. Sockets do not use the pool, but turning a name into an address does: `http.get()` resolves names with `dns.lookup()`, which calls the system's `getaddrinfo()`, a function that blocks its thread, so it runs on the pool.
 

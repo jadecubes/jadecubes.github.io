@@ -13,9 +13,9 @@ import ThreadPool from '../../../components/node/ThreadPool.astro';
 
 ## 排隊等執行緒
 
-執行緒池的執行緒沒事時在睡覺。呼叫 `fs.readFile()` 或 `crypto.pbkdf2()` 時，主執行緒把工作放進執行緒池共用的佇列，再叫醒一條睡著的執行緒，由它從佇列取出工作來做。做完後，那條執行緒把工作放進事件迴圈的完成佇列，再叫醒主執行緒，在 poll 階段執行你的 callback。沒有睡著的執行緒時，工作就留在佇列裡。
+執行緒池的執行緒沒事時在睡覺。呼叫 `fs.readFile()` 或 `crypto.pbkdf2()` 時，主執行緒把工作放進執行緒池共用的佇列，再叫醒一條睡著的執行緒，由它從佇列取出工作來做。做完後，那條執行緒把結果放進事件迴圈的完成佇列，並通知主執行緒；主執行緒在 poll 階段執行你的 callback。沒有睡著的執行緒時，工作就留在佇列裡。
 
-除非在啟動 Node.js 時設定環境變數 `UV_THREADPOOL_SIZE`，執行緒池都是四條執行緒。下面的每個 `crypto.pbkdf2()` 呼叫需要一條執行緒約 70 ms。選一個執行緒池大小，執行六個這樣的工作，並留意「排隊中」那一列：在那裡的工作，要等到有執行緒空出來才能開始。
+除非在啟動 Node.js 時設定環境變數 `UV_THREADPOOL_SIZE`，執行緒池都是四條執行緒。這裡每個 `crypto.pbkdf2()` 做 30 萬次迭代（第一篇是 150 萬次），各需一條執行緒約 70 ms。選一個執行緒池大小，執行六個這樣的工作，並留意「排隊中」那一列：在那裡的工作，要等到有執行緒空出來才能開始。
 
 <ThreadPool locale="zh-tw" />
 
@@ -26,11 +26,11 @@ import ThreadPool from '../../../components/node/ThreadPool.astro';
 | 1 | 66 · 130 · 194 · 259 · 323 · 388 |
 | 2 | 75、76 · 149、149 · 220、221 |
 | 4（預設） | 73、74、75、79 · 139、140 |
-| 6 | 74 到 99 之間，一輪全部完成 |
+| 6 | 74 到 99 之間，一批全部完成 |
 
-*六個各 30 萬次迭代的 `crypto.pbkdf2()` 呼叫。圓點分隔每一輪。*
+*六個各 30 萬次迭代的 `crypto.pbkdf2()` 呼叫。圓點分隔每一批。*
 
-有一個細節圖裡沒有畫出來：同一輪裡的完成順序不固定，四條執行緒那次，最先完成的是工作 4。執行緒池加大並不會讓每個工作變快：六個工作同時跑時，最慢的花了約 100 ms，而四條執行緒時，前四個工作都在 79 ms 內完成。請在啟動 Node.js 時設定這個變數；[`UV_THREADPOOL_SIZE` 的文件](https://nodejs.org/api/cli.html#uv_threadpool_sizesize)指出，在執行中的程式裡設定 `process.env.UV_THREADPOOL_SIZE` 不保證有效，因為執行緒池可能已經建立了。
+有一個細節圖裡沒有畫出來：同一批裡的完成順序不固定，四條執行緒那次，最先完成的是工作 4。執行緒池加大並不會讓每個工作變快：六個工作同時跑時，最慢的花了約 100 ms，而四條執行緒時，前四個工作都在 79 ms 內完成。請在啟動 Node.js 時設定 `UV_THREADPOOL_SIZE`；[`UV_THREADPOOL_SIZE` 的文件](https://nodejs.org/api/cli.html#uv_threadpool_sizesize)指出，在執行中的程式裡設定 `process.env.UV_THREADPOOL_SIZE` 不保證有效，因為執行緒池可能已經建立了。
 
 ## 重點
 
