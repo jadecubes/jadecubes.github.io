@@ -13,6 +13,8 @@ The [previous part](/blog/nodejs-where-a-call-waits/) showed that while all four
 
 ## Waiting for a Thread
 
+Pool threads sleep while they have nothing to do. When you call `fs.readFile()` or `crypto.pbkdf2()`, the main thread puts the job in the pool's shared queue and wakes a sleeping thread, which takes the job from the queue and runs it. When it finishes, the thread puts the job in the event loop's queue of finished work and wakes the main thread, which runs your callback in the poll phase. If no thread is asleep, the job stays in the queue.
+
 The pool has four threads unless you set the `UV_THREADPOOL_SIZE` environment variable when Node.js starts. Each `crypto.pbkdf2()` call below needs one thread for about 70 ms. Choose a pool size, run six of them, and watch the Waiting row: a job there does nothing until a thread is free.
 
 <ThreadPool locale="en" />

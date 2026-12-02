@@ -15,17 +15,9 @@ Part 1's [prerequisite knowledge](/blog/nodejs-where-a-call-waits/#prerequisite-
 
 A server may have a thousand connections open, a few timers running and a file being read, all at once. Give each of those its own waiting thread, and past some point the memory and the switching between threads cost too much. Node.js runs your JavaScript on one main thread, so it has to answer two questions: where and for how long does it wait? And how does every job get its turn?
 
-## What the Main Thread Does
+## One Turn of the Event Loop
 
-All your JavaScript runs on the main thread. When you call `setTimeout()` or `fs.readFile()`, the main thread does not stop and wait; it runs your next line:
-
-```js
-console.log('A');
-setTimeout(() => console.log('C'), 100);
-console.log('B');
-```
-
-This prints A and B, then C about 100 ms later. Once the main script has run, the main thread keeps running the event loop until nothing is left to wait for. One turn looks roughly like this:
+Once your main script has run, the main thread runs the event loop until nothing is left to wait for. One turn looks roughly like this:
 
 ```text
 while (true) {
@@ -38,21 +30,6 @@ while (true) {
   close    run close callbacks
 }
 ```
-
-Work that would block a thread, such as reading a file, goes to the thread pool. For `fs.readFile(path, cb)`, the two kinds of thread split the work like this:
-
-| Main thread | Thread pool |
-|---|---|
-| Runs `fs.readFile()`, then the next line | Receives the read |
-| The main script has finished; waits in poll | Reads the file, waiting for the disk |
-| Is woken up and runs `cb` in poll | Finishes and wakes the main thread |
-
-The two kinds of thread hand work over through two queues:
-
-- Handing work over: pool threads sleep while they have nothing to do. The main thread puts the read in the pool's shared queue of jobs to do and wakes one sleeping thread, which takes the job from the queue and runs it. If all four threads are busy, the job waits in the queue, which is why a file read was slowed by `crypto.pbkdf2()` in [part 1](/blog/nodejs-where-a-call-waits/).
-- Handing the result back: when that thread finishes, it puts the job in the event loop's queue of finished work and wakes the main thread waiting in poll. The main thread takes the job from that queue and runs `cb`.
-
-The pool thread waits for the disk, so the main thread does not have to. Sockets skip the pool: when data arrives, the operating system wakes the main thread waiting in poll directly.
 
 ## It Waits Only in poll, and Works Out How Long First
 

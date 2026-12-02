@@ -13,6 +13,8 @@ import ThreadPool from '../../../components/node/ThreadPool.astro';
 
 ## 排隊等執行緒
 
+執行緒池的執行緒沒事時在睡覺。呼叫 `fs.readFile()` 或 `crypto.pbkdf2()` 時，主執行緒把工作放進執行緒池共用的佇列，再叫醒一條睡著的執行緒，由它從佇列取出工作來做。做完後，那條執行緒把工作放進事件迴圈的完成佇列，再叫醒主執行緒，在 poll 階段執行你的 callback。沒有睡著的執行緒時，工作就留在佇列裡。
+
 除非在啟動 Node.js 時設定環境變數 `UV_THREADPOOL_SIZE`，執行緒池都是四條執行緒。下面的每個 `crypto.pbkdf2()` 呼叫需要一條執行緒約 70 ms。選一個執行緒池大小，執行六個這樣的工作，並留意「排隊中」那一列：在那裡的工作，要等到有執行緒空出來才能開始。
 
 <ThreadPool locale="zh-tw" />
