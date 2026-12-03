@@ -5,6 +5,9 @@ pubDate: 2026-12-01
 series:
   title: 'Node.js 如何运行你的代码'
   part: 2
+level: beginner
+prerequisites:
+  - '第一篇'
 ---
 
 import ThreadPool from '../../../components/node/ThreadPool.astro';
@@ -36,3 +39,32 @@ import ThreadPool from '../../../components/node/ThreadPool.astro';
 
 - 线程池默认只有四个线程，第五个任务要等其中一个空出来。
 - 加大线程池能减少排队，但不会让每个任务变快。要在启动 Node.js 时设置 `UV_THREADPOOL_SIZE`。
+
+## 自我检查
+
+1. 线程池有四个线程，你同时调用六次 `crypto.pbkdf2()`。第五、第六个什么时候开始？
+
+   <details>
+   <summary>答案</summary>
+
+   它们留在队列里；前四个每完成一个、空出一个线程，才有一个开始。
+
+   </details>
+
+2. 把线程池加大到六个线程，每个任务会变快吗？
+
+   <details>
+   <summary>答案</summary>
+
+   不会。排队变少了，但每个任务本身不会更快：六个线程时最慢的任务约 100 ms，四个线程时前四个都在 79 ms 内完成。
+
+   </details>
+
+3. 代码第一行把 `process.env.UV_THREADPOOL_SIZE` 设成 `'8'`。线程池一定会有八个线程吗？
+
+   <details>
+   <summary>答案</summary>
+
+   不一定。在运行中的进程里设置不保证有效，因为线程池可能已经创建了。要在启动 Node.js 时设置。
+
+   </details>

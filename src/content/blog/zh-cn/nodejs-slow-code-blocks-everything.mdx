@@ -5,6 +5,9 @@ pubDate: 2026-12-01
 series:
   title: 'Node.js 如何运行你的代码'
   part: 5
+level: beginner
+prerequisites:
+  - '第一篇'
 ---
 
 import Blocking from '../../../components/node/Blocking.astro';
@@ -35,3 +38,23 @@ setTimeout(() => clearInterval(timer), 1300);
 ## 要点
 
 - 慢的 JavaScript 会阻塞所有事情，包括定时器和其他请求。把它移到 worker 线程，或切成小块。
+
+## 自我检查
+
+1. `setInterval()` 每 100 ms 触发一次。主线程被一个循环占住 600 ms 时，它的回调会怎样？
+
+   <details>
+   <summary>答案</summary>
+
+   完全不会执行。主线程空下来后马上执行一次，之后照常每 100 ms 一次，错过的不会补跑。图里从 12 次变成 7 次；循环前最后一次和循环后第一次，隔了 650 ms。
+
+   </details>
+
+2. 服务器里，一个请求的回调计算了 600 ms。其他请求会怎样？可以怎么改？
+
+   <details>
+   <summary>答案</summary>
+
+   可能都要等上 600 ms，因为所有回调都在同一个主线程上执行。把工作移到 worker 线程，或切成小块，让事件循环能在小块之间运转。
+
+   </details>

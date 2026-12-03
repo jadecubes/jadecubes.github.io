@@ -1,6 +1,7 @@
 import { defineCollection } from 'astro:content';
 import { glob } from 'astro/loaders';
 import { z } from 'astro/zod';
+import { LEVELS } from './i18n/ui';
 
 const blog = defineCollection({
 	// Load Markdown and MDX files in the `src/content/blog/` directory.
@@ -18,6 +19,9 @@ const blog = defineCollection({
 			socialImage: z.optional(image()),
 			// Posts with the same series title are listed together on each of their pages, in part order.
 			series: z.optional(z.object({ title: z.string(), part: z.number().int().positive() })),
+			// For tutorials: how hard the post is, and what the reader should know first. Shown under the title.
+			level: z.optional(z.enum(LEVELS)),
+			prerequisites: z.optional(z.array(z.string()).nonempty()),
 		}),
 });
 

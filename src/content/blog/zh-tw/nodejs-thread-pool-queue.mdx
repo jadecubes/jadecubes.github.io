@@ -5,6 +5,9 @@ pubDate: 2026-12-01
 series:
   title: 'Node.js 如何執行你的程式'
   part: 2
+level: beginner
+prerequisites:
+  - '第一篇'
 ---
 
 import ThreadPool from '../../../components/node/ThreadPool.astro';
@@ -36,3 +39,32 @@ import ThreadPool from '../../../components/node/ThreadPool.astro';
 
 - 執行緒池預設只有四條執行緒，第五個工作要等其中一條空出來。
 - 加大執行緒池能減少排隊，但不會讓每個工作變快。要在啟動 Node.js 時設定 `UV_THREADPOOL_SIZE`。
+
+## 自我檢查
+
+1. 執行緒池有四條執行緒，你同時呼叫六次 `crypto.pbkdf2()`。第五、第六個什麼時候開始？
+
+   <details>
+   <summary>答案</summary>
+
+   它們留在佇列裡；前四個每做完一個、空出一條執行緒，才有一個開始。
+
+   </details>
+
+2. 把執行緒池加大到六條，每個工作會變快嗎？
+
+   <details>
+   <summary>答案</summary>
+
+   不會。排隊變少了，但每個工作本身不會更快：六條執行緒時最慢的工作約 100 ms，四條執行緒時前四個都在 79 ms 內完成。
+
+   </details>
+
+3. 程式第一行把 `process.env.UV_THREADPOOL_SIZE` 設成 `'8'`。執行緒池一定會有八條執行緒嗎？
+
+   <details>
+   <summary>答案</summary>
+
+   不一定。在執行中的程式裡設定不保證有效，因為執行緒池可能已經建立了。要在啟動 Node.js 時設定。
+
+   </details>

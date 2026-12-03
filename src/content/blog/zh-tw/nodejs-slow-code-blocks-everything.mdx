@@ -5,6 +5,9 @@ pubDate: 2026-12-01
 series:
   title: 'Node.js 如何執行你的程式'
   part: 5
+level: beginner
+prerequisites:
+  - '第一篇'
 ---
 
 import Blocking from '../../../components/node/Blocking.astro';
@@ -35,3 +38,23 @@ setTimeout(() => clearInterval(timer), 1300);
 ## 重點
 
 - 慢的 JavaScript 會卡住所有事情，包括計時器和其他請求。把它移到 worker 執行緒，或切成小塊。
+
+## 自我檢查
+
+1. `setInterval()` 每 100 ms 觸發一次。主執行緒被一個迴圈占住 600 ms 時，它的 callback 會怎樣？
+
+   <details>
+   <summary>答案</summary>
+
+   完全不會執行。主執行緒空下來後馬上執行一次，之後照常每 100 ms 一次，錯過的不會補跑。圖裡從 12 次變成 7 次；迴圈前最後一次和迴圈後第一次，隔了 650 ms。
+
+   </details>
+
+2. 伺服器裡，一個請求的 callback 算了 600 ms。其他請求會怎樣？可以怎麼改？
+
+   <details>
+   <summary>答案</summary>
+
+   可能都要等上 600 ms，因為所有 callback 都在同一條主執行緒上執行。把工作移到 worker 執行緒，或切成小塊，讓事件迴圈可以在小塊之間運轉。
+
+   </details>

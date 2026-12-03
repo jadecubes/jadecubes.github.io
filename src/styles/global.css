@@ -98,6 +98,16 @@ p {
 .prose p {
 	margin: 0 0 1.25em;
 }
+/* Check Yourself: the answer toggle belongs to the question above it. */
+.prose li > p:has(+ details) {
+	margin-bottom: 0.25em;
+}
+.prose li > details {
+	margin-bottom: 1em;
+}
+.prose summary {
+	cursor: pointer;
+}
 /* Space above a heading tells the reader which text it belongs to. */
 .prose h2 {
 	margin-top: 2.75em;

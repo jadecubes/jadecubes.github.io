@@ -5,6 +5,9 @@ pubDate: 2026-12-01
 series:
   title: 'Node.js 如何运行你的代码'
   part: 3
+level: advanced
+prerequisites:
+  - '第一篇和第二篇'
 ---
 
 import LoopTurn from '../../../components/node/LoopTurn.astro';
@@ -56,3 +59,41 @@ import LoopTurn from '../../../components/node/LoopTurn.astro';
 - poll 是事件循环唯一会停下来等的地方。进去之前先算好等多久：有事就不等，有定时器就最多等到它到期，只剩没完成的 I/O 就一直等。
 - 定时器的回调在 timers 执行，I/O 的回调在 poll，`setImmediate()` 在 check，`'close'` 事件在 close。
 - 每个阶段只做开始时已排好的工作，所以每一轮都走得到 poll；`process.nextTick()` 和 promise 是例外。
+
+## 自我检查
+
+1. 事件循环是另一个线程吗？
+
+   <details>
+   <summary>答案</summary>
+
+   不是。它是主线程一再重复的六个步骤。
+
+   </details>
+
+2. 线程池在读文件时，主线程在 poll 等的是什么？
+
+   <details>
+   <summary>答案</summary>
+
+   等“有 I/O 完成了”的通知。它自己不做 I/O：调用一次操作系统的等待功能，就同时等所有的 socket 和线程池的完成通知。
+
+   </details>
+
+3. 只排了一个 `setTimeout(cb, 100)`，poll 会睡多久？
+
+   <details>
+   <summary>答案</summary>
+
+   最多约 100 ms，睡到最近的定时器到期为止。
+
+   </details>
+
+4. Node.js 拿 idle 这一步做什么？
+
+   <details>
+   <summary>答案</summary>
+
+   有 `setImmediate()` 在排队时，在 idle 挂上一个空函数，让 poll 不睡。idle 只是这一步的名字，不代表主线程空闲。
+
+   </details>

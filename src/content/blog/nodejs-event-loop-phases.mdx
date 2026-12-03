@@ -5,6 +5,9 @@ pubDate: 2026-12-01
 series:
   title: 'How Node.js Runs Your Code'
   part: 3
+level: advanced
+prerequisites:
+  - 'Parts 1 and 2'
 ---
 
 import LoopTurn from '../../components/node/LoopTurn.astro';
@@ -56,3 +59,41 @@ The exceptions are `process.nextTick()` and promise callbacks. They belong to no
 - poll is the only place the event loop stops and waits. How long is worked out before it enters: no wait if there is work, at most until the timer if there is one, and with no limit if only unfinished I/O is left.
 - Timer callbacks run in timers, I/O callbacks in poll, `setImmediate()` in check, and `'close'` events in close.
 - Each phase runs only the work queued when it began, so every turn reaches poll; `process.nextTick()` and promises are the exception.
+
+## Check Yourself
+
+1. Is the event loop another thread?
+
+   <details>
+   <summary>Answer</summary>
+
+   No. It is six steps that the main thread repeats.
+
+   </details>
+
+2. While a pool thread reads a file, what is the main thread waiting for in poll?
+
+   <details>
+   <summary>Answer</summary>
+
+   For news that some I/O has finished. It does not do the I/O itself: one call to the operating system covers every socket and the thread pool's finished-job signal at once.
+
+   </details>
+
+3. Only one `setTimeout(cb, 100)` is pending. How long does poll sleep?
+
+   <details>
+   <summary>Answer</summary>
+
+   At most about 100 ms, until the nearest timer is due.
+
+   </details>
+
+4. What does Node.js use the idle step for?
+
+   <details>
+   <summary>Answer</summary>
+
+   While a `setImmediate()` is queued, it puts an empty function on idle so that poll does not sleep. “idle” is only the step's name; it does not mean the main thread is idle.
+
+   </details>

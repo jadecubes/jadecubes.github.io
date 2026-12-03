@@ -5,6 +5,10 @@ pubDate: 2026-12-01
 series:
   title: 'Node.js 如何執行你的程式'
   part: 4
+level: intermediate
+prerequisites:
+  - '第一篇'
+  - 'promise 和 async/await'
 ---
 
 import EventLoop from '../../../components/node/EventLoop.astro';
@@ -34,3 +38,32 @@ JavaScript 程式有四種方法要求「稍後再執行」一個 callback。差
 
 - 每個 callback 結束後，先跑 nextTick 佇列，再跑 promise，然後才輪到下一個 callback。
 - 不要依賴主程式裡 `setTimeout(…, 0)` 和 `setImmediate()` 的先後。
+
+## 自我檢查
+
+1. 在 `readFile()` 的 callback 裡，依序呼叫 `setTimeout(…, 0)`、`setImmediate()`、已 resolve 的 promise 的 `.then()`、`process.nextTick()`。它們的 callback 依什麼順序執行？
+
+   <details>
+   <summary>答案</summary>
+
+   `nextTick`、`promise`、`immediate`、`timeout`。
+
+   </details>
+
+2. 把同樣的 `setTimeout(…, 0)` 和 `setImmediate()` 放在主程式裡，順序固定嗎？
+
+   <details>
+   <summary>答案</summary>
+
+   不固定。延遲 0 會被當成 1 ms，第一輪開始時這 1 ms 過了沒有，取決於啟動花了多久。200 次執行中，`immediate` 有 164 次先印出。
+
+   </details>
+
+3. 想把長時間的工作切成小段，讓 I/O 在中間有機會處理，該用四種裡的哪一種？
+
+   <details>
+   <summary>答案</summary>
+
+   `setImmediate()`。它在 check 階段執行，也就是事件迴圈處理完已完成的 I/O 之後。
+
+   </details>

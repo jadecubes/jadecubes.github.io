@@ -5,6 +5,10 @@ pubDate: 2026-12-01
 series:
   title: 'How Node.js Runs Your Code'
   part: 4
+level: intermediate
+prerequisites:
+  - 'Part 1'
+  - 'Promises and async/await'
 ---
 
 import EventLoop from '../../components/node/EventLoop.astro';
@@ -34,3 +38,32 @@ That is for a CommonJS script like this one. In an ES module (an `.mjs` file, or
 
 - After each callback, the nextTick queue runs first, then promises, and only then the next callback.
 - Do not rely on the order of `setTimeout(…, 0)` and `setImmediate()` in the main script.
+
+## Check Yourself
+
+1. Inside a `readFile()` callback you call `setTimeout(…, 0)`, `setImmediate()`, a resolved promise's `.then()` and `process.nextTick()`, in that order. In what order do their callbacks run?
+
+   <details>
+   <summary>Answer</summary>
+
+   `nextTick`, `promise`, `immediate`, `timeout`.
+
+   </details>
+
+2. Put the same `setTimeout(…, 0)` and `setImmediate()` in the main script. Is their order fixed?
+
+   <details>
+   <summary>Answer</summary>
+
+   No. A delay of 0 is treated as 1 ms, and whether that millisecond has passed when the first turn starts depends on how long startup took. In 200 runs, `immediate` came first 164 times.
+
+   </details>
+
+3. You want to split long work into pieces so that I/O can be handled in between. Which of the four do you use?
+
+   <details>
+   <summary>Answer</summary>
+
+   `setImmediate()`. It runs in the check phase, after the loop has handled the I/O that has finished.
+
+   </details>

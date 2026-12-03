@@ -5,6 +5,9 @@ pubDate: 2026-12-01
 series:
   title: 'How Node.js Runs Your Code'
   part: 2
+level: beginner
+prerequisites:
+  - 'Part 1'
 ---
 
 import ThreadPool from '../../components/node/ThreadPool.astro';
@@ -36,3 +39,32 @@ One detail the diagram leaves out: within a round, the finishing order varies; i
 
 - The pool has four threads by default, so a fifth job waits until one of them is free.
 - A bigger pool means less waiting, but no job runs faster. Set `UV_THREADPOOL_SIZE` when you start Node.js.
+
+## Check Yourself
+
+1. The pool has four threads and you start six `crypto.pbkdf2()` calls at once. When do the fifth and sixth start?
+
+   <details>
+   <summary>Answer</summary>
+
+   They wait in the queue. Each starts when one of the first four finishes and frees a thread.
+
+   </details>
+
+2. Does raising the pool to six threads make each job faster?
+
+   <details>
+   <summary>Answer</summary>
+
+   No. There is less waiting in the queue, but no job runs faster: with six threads the slowest job took about 100 ms, while with four threads the first four all finished by 79 ms.
+
+   </details>
+
+3. Your script's first line sets `process.env.UV_THREADPOOL_SIZE` to `'8'`. Is the pool sure to have eight threads?
+
+   <details>
+   <summary>Answer</summary>
+
+   No. Setting it inside a running process is not guaranteed to work, because the pool may already exist. Set it when you start Node.js.
+
+   </details>

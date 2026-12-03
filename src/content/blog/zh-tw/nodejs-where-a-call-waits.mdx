@@ -5,6 +5,9 @@ pubDate: 2026-12-01
 series:
   title: 'Node.js 如何執行你的程式'
   part: 1
+level: beginner
+prerequisites:
+  - '基本的 JavaScript'
 ---
 
 import CallPath from '../../../components/node/CallPath.astro';
@@ -14,6 +17,16 @@ import CallPath from '../../../components/node/CallPath.astro';
 Node.js 只用一條執行緒（thread）執行你的 JavaScript，一個 Node.js 伺服器程式卻能同時處理許多請求。它做得到，是因為它的 I/O 函式不等結果就返回。慢的部分交給 libuv，也就是 Node.js 底層的 C 函式庫；libuv 再把工作轉給一個小型的執行緒池（thread pool），或交給作業系統。工作完成後，事件迴圈（event loop）再執行你的回呼（callback）。
 
 這個系列用五篇文章說明這套機制，每篇一張可以操作的圖。本篇看一次呼叫經過哪些層、在哪裡等待。圖裡的每個數字，都是我在自己的筆電上用 macOS 版 Node.js 24.19 實際執行測得的。這些圖重播的是經過四捨五入的測量結果，並不是在你的瀏覽器裡執行 Node.js。你測到的數字會不一樣，但規律應該相同。
+
+**讀完這個系列，你能回答：**
+
+1. 呼叫 `fs.readFile()` 或 `http.get()` 後，是誰在等？為什麼執行緒池一忙，連查主機名稱都變慢？（本篇）
+2. 執行緒池的執行緒都在忙時，新的工作怎麼辦？加大執行緒池能改善什麼、不能改善什麼？（[第二篇](/zh-tw/blog/nodejs-thread-pool-queue/)）
+3. 事件迴圈是另一條執行緒嗎？一條主執行緒怎麼同時等很多事？（[第三篇](/zh-tw/blog/nodejs-event-loop-phases/)）
+4. `process.nextTick()`、promise、`setImmediate()`、`setTimeout(…, 0)` 誰先執行？（[第四篇](/zh-tw/blog/nodejs-callback-order/)）
+5. 一段慢的 JavaScript 為什麼會讓計時器和其他請求都等？（[第五篇](/zh-tw/blog/nodejs-slow-code-blocks-everything/)）
+
+每篇標題下方標了難度。只想讀入門的話，看第一、二、五篇就夠；第四篇不必先讀第三篇。
 
 ## 先備知識
 
@@ -87,3 +100,32 @@ Node.js 只用一條執行緒（thread）執行你的 JavaScript，一個 Node.j
 
 - 你的 JavaScript 只在一條執行緒上執行。等待發生在別處：socket 在作業系統裡等，檔案和 `dns.lookup()` 在執行緒池裡等。耗時的 `crypto` 和 `zlib` 運算也在執行緒池上跑。
 - 執行緒池是共用的，所以它一忙，看似無關的呼叫也會變慢，例如讀檔卡在密碼雜湊後面。
+
+## 自我檢查
+
+1. 呼叫 `fs.readFile()` 後，是哪一條執行緒在等磁碟？
+
+   <details>
+   <summary>答案</summary>
+
+   執行緒池的一條執行緒。主執行緒接著執行你的下一行。
+
+   </details>
+
+2. `http.get()` 連 `127.0.0.1` 不受執行緒池忙碌影響，連 `localhost` 卻變慢，為什麼？
+
+   <details>
+   <summary>答案</summary>
+
+   `localhost` 這個名稱要先用 `dns.lookup()` 轉成位址。它呼叫會卡住的 `getaddrinfo()`，在執行緒池裡執行。socket 本身由作業系統看著，不用執行緒池。
+
+   </details>
+
+3. `fs.readFileSync()` 和 `fs.readFile()` 差在哪裡？
+
+   <details>
+   <summary>答案</summary>
+
+   `fs.readFileSync()` 在主執行緒上讀，讀完才返回，這段時間其他 JavaScript 都得等。`fs.readFile()` 把讀檔交給執行緒池，立刻返回。
+
+   </details>

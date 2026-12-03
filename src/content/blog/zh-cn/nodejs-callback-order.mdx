@@ -5,6 +5,10 @@ pubDate: 2026-12-01
 series:
   title: 'Node.js 如何运行你的代码'
   part: 4
+level: intermediate
+prerequisites:
+  - '第一篇'
+  - 'promise 和 async/await'
 ---
 
 import EventLoop from '../../../components/node/EventLoop.astro';
@@ -34,3 +38,32 @@ JavaScript 代码有四种方法要求“稍后再执行”一个回调。区别
 
 - 每个回调结束后，先运行 nextTick 队列，再运行 promise，然后才轮到下一个回调。
 - 不要依赖主脚本里 `setTimeout(…, 0)` 和 `setImmediate()` 的先后。
+
+## 自我检查
+
+1. 在 `readFile()` 的回调里，依次调用 `setTimeout(…, 0)`、`setImmediate()`、已 resolve 的 promise 的 `.then()`、`process.nextTick()`。它们的回调按什么顺序执行？
+
+   <details>
+   <summary>答案</summary>
+
+   `nextTick`、`promise`、`immediate`、`timeout`。
+
+   </details>
+
+2. 把同样的 `setTimeout(…, 0)` 和 `setImmediate()` 放在主脚本里，顺序固定吗？
+
+   <details>
+   <summary>答案</summary>
+
+   不固定。延迟 0 会被当作 1 ms，第一轮开始时这 1 ms 有没有过去，取决于启动花了多久。200 次运行中，`immediate` 有 164 次先打印。
+
+   </details>
+
+3. 想把耗时的工作切成小段，让 I/O 在中间有机会处理，该用四种里的哪一种？
+
+   <details>
+   <summary>答案</summary>
+
+   `setImmediate()`。它在 check 阶段执行，也就是事件循环处理完已完成的 I/O 之后。
+
+   </details>

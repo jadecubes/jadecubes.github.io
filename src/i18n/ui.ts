@@ -1,5 +1,8 @@
 import type { Locale } from './locales';
 
+/** A tutorial's difficulty; the content schema accepts exactly these. */
+export const LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
+
 interface UiText {
 	siteDescription: string;
 	navHome: string;
@@ -21,6 +24,11 @@ interface UiText {
 	seriesIntro: (part: number, total: number, title: string) => string;
 	/** Before the link to the next part, at the end of a post. */
 	nextPart: string;
+	/** Labels for a tutorial's difficulty and what to know first, under its title. */
+	levelLabel: string;
+	levels: Record<(typeof LEVELS)[number], string>;
+	prerequisitesLabel: string;
+	listSeparator: string;
 	footerRights: string;
 }
 
@@ -45,6 +53,10 @@ export const UI: Record<Locale, UiText> = {
 		lastUpdatedOn: 'Last updated on',
 		seriesIntro: (part, total, title) => `Part ${part} of ${total} in the series “${title}”:`,
 		nextPart: 'Next part: ',
+		levelLabel: 'Level: ',
+		levels: { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' },
+		prerequisitesLabel: 'Know first: ',
+		listSeparator: ', ',
 		footerRights: 'All rights reserved.',
 	},
 	'zh-tw': {
@@ -67,6 +79,10 @@ export const UI: Record<Locale, UiText> = {
 		lastUpdatedOn: '最後更新於',
 		seriesIntro: (part, total, title) => `這是系列「${title}」${total} 篇中的第 ${part} 篇：`,
 		nextPart: '下一篇：',
+		levelLabel: '難度：',
+		levels: { beginner: '入門', intermediate: '中級', advanced: '進階' },
+		prerequisitesLabel: '需要先懂：',
+		listSeparator: '、',
 		footerRights: '版權所有。',
 	},
 	'zh-cn': {
@@ -89,6 +105,10 @@ export const UI: Record<Locale, UiText> = {
 		lastUpdatedOn: '最后更新于',
 		seriesIntro: (part, total, title) => `这是系列“${title}”${total} 篇中的第 ${part} 篇：`,
 		nextPart: '下一篇：',
+		levelLabel: '难度：',
+		levels: { beginner: '入门', intermediate: '中级', advanced: '进阶' },
+		prerequisitesLabel: '需要先懂：',
+		listSeparator: '、',
 		footerRights: '版权所有。',
 	},
 };

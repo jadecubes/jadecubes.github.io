@@ -5,6 +5,9 @@ pubDate: 2026-12-01
 series:
   title: 'How Node.js Runs Your Code'
   part: 5
+level: beginner
+prerequisites:
+  - 'Part 1'
 ---
 
 import Blocking from '../../components/node/Blocking.astro';
@@ -35,3 +38,23 @@ A server behaves the same way: while one request's callback computes something f
 ## Key Points
 
 - Slow JavaScript blocks everything, including timers and other requests. Move it to a worker thread, or split it into small pieces.
+
+## Check Yourself
+
+1. `setInterval()` fires every 100 ms. What happens to its callback while a loop keeps the main thread busy for 600 ms?
+
+   <details>
+   <summary>Answer</summary>
+
+   It does not run at all. When the main thread is free again it runs once straight away, then carries on every 100 ms; the missed runs are not made up. In the diagram, 12 runs become 7, and the last run before the loop and the first one after it are 650 ms apart.
+
+   </details>
+
+2. In a server, one request's callback computes for 600 ms. What happens to the other requests, and how do you fix it?
+
+   <details>
+   <summary>Answer</summary>
+
+   They may all wait up to 600 ms, because every callback runs on the same main thread. Move the work to a worker thread, or split it into small pieces so that the event loop can run between them.
+
+   </details>

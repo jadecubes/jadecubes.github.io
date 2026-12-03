@@ -5,6 +5,9 @@ pubDate: 2026-12-01
 series:
   title: 'Node.js 如何运行你的代码'
   part: 1
+level: beginner
+prerequisites:
+  - '基本的 JavaScript'
 ---
 
 import CallPath from '../../../components/node/CallPath.astro';
@@ -14,6 +17,16 @@ import CallPath from '../../../components/node/CallPath.astro';
 Node.js 只用一个线程执行你的 JavaScript，一个 Node.js 服务器进程却能同时处理许多请求。它做得到，是因为它的 I/O 函数不等结果就返回。慢的部分交给 libuv，也就是 Node.js 底层的 C 库；libuv 再把工作转给一个小型的线程池，或交给操作系统。工作完成后，事件循环再执行你的回调。
 
 这个系列用五篇文章讲解这套机制，每篇一张可以操作的图。本篇看一次调用经过哪些层、在哪里等待。图里的每个数字，都是我在自己的笔记本电脑上用 macOS 版 Node.js 24.19 实际运行测得的。这些图回放的是稍作取整的测量结果，并不是在你的浏览器里运行 Node.js。你测到的数字会不一样，但规律应该相同。
+
+**读完这个系列，你能回答：**
+
+1. 调用 `fs.readFile()` 或 `http.get()` 后，是谁在等？为什么线程池一忙，连查询主机名都变慢？（本篇）
+2. 线程池的线程都在忙时，新的任务怎么办？加大线程池能改善什么、不能改善什么？（[第二篇](/zh-cn/blog/nodejs-thread-pool-queue/)）
+3. 事件循环是另一个线程吗？一个主线程怎么同时等很多事？（[第三篇](/zh-cn/blog/nodejs-event-loop-phases/)）
+4. `process.nextTick()`、promise、`setImmediate()`、`setTimeout(…, 0)` 谁先执行？（[第四篇](/zh-cn/blog/nodejs-callback-order/)）
+5. 一段慢的 JavaScript 为什么会让定时器和其他请求都等？（[第五篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/)）
+
+每篇标题下方标了难度。只想读入门的话，看第一、二、五篇就够；第四篇不必先读第三篇。
 
 ## 前置知识
 
@@ -87,3 +100,32 @@ Node.js 只用一个线程执行你的 JavaScript，一个 Node.js 服务器进�
 
 - 你的 JavaScript 只在一个线程上执行。等待发生在别处：socket 在操作系统里等，文件和 `dns.lookup()` 在线程池里等。耗时的 `crypto` 和 `zlib` 计算也在线程池上运行。
 - 线程池是共享的，所以它一忙，看似无关的调用也会变慢，比如读文件卡在密码哈希后面。
+
+## 自我检查
+
+1. 调用 `fs.readFile()` 后，是哪个线程在等磁盘？
+
+   <details>
+   <summary>答案</summary>
+
+   线程池的一个线程。主线程接着执行你的下一行。
+
+   </details>
+
+2. `http.get()` 连 `127.0.0.1` 不受线程池繁忙影响，连 `localhost` 却变慢，为什么？
+
+   <details>
+   <summary>答案</summary>
+
+   `localhost` 这个主机名要先用 `dns.lookup()` 转成地址。它调用会阻塞的 `getaddrinfo()`，在线程池里执行。socket 本身由操作系统盯着，不用线程池。
+
+   </details>
+
+3. `fs.readFileSync()` 和 `fs.readFile()` 有什么区别？
+
+   <details>
+   <summary>答案</summary>
+
+   `fs.readFileSync()` 在主线程上读，读完才返回，这段时间其他 JavaScript 都得等。`fs.readFile()` 把读文件交给线程池，立即返回。
+
+   </details>
