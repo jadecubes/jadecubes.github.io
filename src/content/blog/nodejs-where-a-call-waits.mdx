@@ -3,8 +3,10 @@ title: 'Where a Node.js Call Waits'
 description: 'When you call fs.readFile() or http.get(), where does the waiting happen: on the thread pool or in the operating system? And why does a busy pool slow down even a host-name lookup?'
 pubDate: 2026-12-01
 series:
+  id: nodejs
   title: 'How Node.js Runs Your Code'
   part: 1
+  summary: 'How Node.js handles many requests with one JavaScript thread: where a call waits, the thread pool, the event loop, the order of callbacks, and how to find out why a server is slow.'
 level: beginner
 prerequisites:
   - 'Basic JavaScript'
@@ -16,7 +18,7 @@ import CallPath from '../../components/node/CallPath.astro';
 
 Node.js runs your JavaScript on a single thread, yet one Node.js server can handle many requests at once. It manages this because its I/O functions return without waiting. The slow part goes to libuv, the C library underneath Node.js, which passes it on to a small pool of threads or to the operating system. When the work is done, the event loop runs your callback.
 
-This series shows that machinery in five articles, each with one interactive diagram. This one shows where a call goes and where it waits. Every number in the series comes from running the code on my laptop with Node.js 24.19 on macOS. The diagrams replay those measurements, slightly rounded; they do not run Node.js in your browser. Your numbers will differ, but the pattern should not.
+This series shows that machinery in six articles, each with one interactive diagram. This one shows where a call goes and where it waits. Every number in the series comes from running the code on my laptop with Node.js 24.19 on macOS. The diagrams replay those measurements, slightly rounded; they do not run Node.js in your browser. Your numbers will differ, but the pattern should not.
 
 **After this series you can answer:**
 
@@ -25,6 +27,7 @@ This series shows that machinery in five articles, each with one interactive dia
 3. Is the event loop another thread? How does one main thread wait for many things at once? ([part 3](/blog/nodejs-event-loop-phases/))
 4. Which runs first: `process.nextTick()`, a promise, `setImmediate()` or `setTimeout(…, 0)`? ([part 4](/blog/nodejs-callback-order/))
 5. Why does one slow piece of JavaScript make timers and other requests wait? ([part 5](/blog/nodejs-slow-code-blocks-everything/))
+6. When a server is slow, how do you tell whether the main thread or the thread pool is busy, and what do you change? ([part 6](/blog/nodejs-finding-what-is-slow/))
 
 Each part shows its level under the title. If you only want the basics, read parts 1, 2 and 5; part 4 can be read without part 3.
 

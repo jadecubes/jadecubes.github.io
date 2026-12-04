@@ -1,0 +1,208 @@
+---
+title: 'Finding Out Why a Node.js Server Is Slow'
+description: 'Three ways one server gets slow: a slow regular expression, a report that takes long to build, and a burst of logins. Measure the event loop delay to tell a busy main thread from a busy thread pool, then apply the fix that fits.'
+pubDate: 2026-12-04
+series:
+  id: nodejs
+  title: 'How Node.js Runs Your Code'
+  part: 6
+level: intermediate
+prerequisites:
+  - 'Parts 1, 2 and 5'
+---
+
+import SlowServer from '../../components/node/SlowServer.astro';
+
+The first five parts explain the machinery. This one starts from the symptom instead: the server is slow, so which kind of slow is it, and what do you change? The terms are explained in part 1's [prerequisite knowledge](/blog/nodejs-where-a-call-waits/#prerequisite-knowledge). The numbers come from my laptop (12 cores) with Node.js 24.19 on macOS; the diagram replays those measurements and does not run Node.js in your browser.
+
+## First Question: Is the Main Thread Busy, or the Thread Pool?
+
+The earlier parts showed two places where work gets stuck:
+
+- **The main thread**: one piece of JavaScript runs for too long, and every other callback waits ([part 5](/blog/nodejs-slow-code-blocks-everything/)).
+- **The thread pool**: all four threads are busy, so new jobs wait in the queue ([part 2](/blog/nodejs-thread-pool-queue/)).
+
+The two need different fixes, so the first step is to tell them apart. Node.js has a built-in tool that measures the event loop delay, [`monitorEventLoopDelay()`](https://nodejs.org/api/perf_hooks.html#perf_hooksmonitoreventloopdelayoptions). It sets a timer that should run every 10 ms and records how long after the previous run each run really happened. While the main thread is kept busy the timer cannot run, so the longer the main thread is busy, the larger the number. This code prints the largest value of each second:
+
+```js
+const { monitorEventLoopDelay } = require('node:perf_hooks');
+
+const delay = monitorEventLoopDelay();
+delay.enable();
+setInterval(() => {
+  // delay.max is in nanoseconds; divide by 1e6 for milliseconds
+  console.log(`event loop delay: up to ${Math.round(delay.max / 1e6)} ms`);
+  delay.reset();
+}, 1000);
+```
+
+On my laptop it prints about 11 ms while the server has nothing to do. That is the 10 ms between two runs of the timer, so about 11 ms means no delay. How to read it:
+
+- Requests are slow and this number is large: the main thread is being kept busy. The next step is to find the function that does it.
+- Requests are slow and this number has not changed: the main thread is fine, so the request is waiting somewhere else: in the thread pool, or for something outside Node.js, such as a database.
+
+## The Example Server
+
+The server below has three routes, each with one problem, and a `/health` route that does nothing, which shows whether other requests are held up. A fifth route, `/lookup`, times one host-name lookup; symptom 3 uses it. The measuring code above is in the same file.
+
+```js
+const http = require('node:http');
+const crypto = require('node:crypto');
+const dns = require('node:dns');
+
+function isValidName(name) {
+  return /^(\w+\s?)+$/.test(name);
+}
+
+function buildReport() {
+  let total = 0;
+  for (let i = 0; i < 6e8; i++) total += i % 7;
+  return total;
+}
+
+http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const send = (body) => res.end(String(body));
+  if (url.pathname === '/health') return send('ok');
+  if (url.pathname === '/signup') return send(isValidName(url.searchParams.get('name')));
+  if (url.pathname === '/report') return send(buildReport());
+  if (url.pathname === '/login') return crypto.pbkdf2('password', 'salt', 600000, 64, 'sha512', () => send('ok'));
+  if (url.pathname === '/lookup') {
+    const start = performance.now();
+    return dns.lookup('localhost', () => send((performance.now() - start).toFixed(1)));
+  }
+  res.statusCode = 404;
+  send('not found');
+}).listen(3999, '127.0.0.1');
+
+process.on('SIGINT', () => process.exit()); // exit normally on Ctrl+C, so that --cpu-prof below can write its file
+```
+
+Save the file as `server.js` and start it with `node server.js`; the event loop delay is printed in that terminal once a second. While the server has no other work, `/health` takes 1 ms, and `/lookup` reports that the host-name lookup took under 1 ms (about 4 ms the first time after the server starts).
+
+I sent the requests from a second program, to time them to the millisecond. You can see the same thing with `curl`. Each command sends the slow request, waits 50 ms, then times the request that is held up. The three commands are for symptoms 1, 2 and 3, in that order:
+
+```bash
+curl -s -o /dev/null 'http://127.0.0.1:3999/signup?name=aaaaaaaaaaaaaaaaaaaaaaaaaa!' & sleep 0.05; curl -w ' %{time_total} s\n' http://127.0.0.1:3999/health
+curl -s -o /dev/null http://127.0.0.1:3999/report & sleep 0.05; curl -w ' %{time_total} s\n' http://127.0.0.1:3999/health
+for i in 1 2 3 4 5 6 7 8; do curl -s -o /dev/null http://127.0.0.1:3999/login & done; sleep 0.05; curl -w ' ms\n' http://127.0.0.1:3999/lookup; curl -w ' %{time_total} s\n' http://127.0.0.1:3999/health
+```
+
+The diagram shows what was measured for the three symptoms. Pick a symptom to see who is busy and who waits, then tick the fix and compare. The three sections after it explain how each symptom was tracked down.
+
+<SlowServer locale="en" />
+
+## Symptom 1: One Request Blocks All
+
+Send `/signup` with a `name` of 26 `a`s followed by one `!`, and send `/health` 50 ms later. `/signup` took 3132 ms and `/health` took 3079 ms. The event loop delay printed 3137 ms, so the main thread was being kept busy.
+
+**Find the function.** Stop the server, then start it again with `node --cpu-prof server.js`, cause the problem again, then press Ctrl+C. Before it exits, Node.js [writes a `.cpuprofile` file](https://nodejs.org/api/cli.html#--cpu-prof) in the current folder that records how much CPU time each function used. Open it in Chrome DevTools or VS Code and sort by the time each function used itself (the Self Time column). Skip the rows whose names are in brackets: `(idle)` is the time the server spent waiting for requests, and `(program)` is time spent inside Node.js itself. Both grow the longer the server runs. The first real function is `isValidName`, with 3014 ms. A second identical request is faster (about 0.4 s here) and shows up in a row named after the regular expression itself, because V8 compiles a pattern after its first use.
+
+**The cause.** In `(\w+\s?)+` the space is optional, so a run of `a`s can be split into groups in many ways: `aaa` can be `aaa`, `aa|a`, `a|aa` or `a|a|a`. The `!` at the end makes the match fail, and the engine has to try every split before it can say so. I also timed 23 to 26 `a`s, restarting the server each time: each extra character doubles the time.
+
+**The fix.** Write the pattern so that each character can match in only one way, and limit the length of the input:
+
+```js
+function isValidName(name) {
+  return typeof name === 'string' && name.length <= 100 && /^\w+( \w+)*$/.test(name);
+}
+```
+
+The new pattern is a little stricter: words must be separated by one plain space, and the name cannot end with a space.
+
+The same input is now answered in 1 ms, and so is `/health`. The Node.js guide [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) calls this kind of problem REDOS.
+
+## Symptom 2: A Report Blocks the Rest
+
+Send `/report`, and `/health` 50 ms later. `/report` took 506 ms and `/health` took 455 ms, and the event loop delay printed 507 ms: the main thread again. Run it once more with `--cpu-prof`: in the `.cpuprofile` file, the first real function is `buildReport`, with 514 ms.
+
+This time the code has no mistake; the report simply takes that long. Here it is half a second. If it took ten seconds, every other request would wait ten seconds, and a health check would time out.
+
+**The fix.** Move the work to a worker thread (mentioned in [part 5](/blog/nodejs-slow-code-blocks-everything/)), so that the main thread only waits for the result:
+
+```js
+// report-worker.js: buildReport() moves here from server.js
+const { parentPort } = require('node:worker_threads');
+
+function buildReport() {
+  let total = 0;
+  for (let i = 0; i < 6e8; i++) total += i % 7;
+  return total;
+}
+
+parentPort.postMessage(buildReport());
+```
+
+```js
+// server.js
+const path = require('node:path');
+const { Worker } = require('node:worker_threads');
+
+// in the request callback, in place of the old /report line:
+if (url.pathname === '/report') {
+  const worker = new Worker(path.join(__dirname, 'report-worker.js'));
+  return worker.once('message', send);
+}
+```
+
+`/report` still takes 514 ms, but `/health` is back to 1 ms and the event loop delay is 13 ms. To keep this short, every request starts a new worker thread; a real service usually keeps a few worker threads and shares the jobs among them.
+
+## Symptom 3: Logins Slow Outgoing Calls
+
+Send 8 `/login` requests at once, then `/lookup` and `/health` 50 ms later. The host-name lookup took 255 ms; it usually takes under 1 ms. But `/health` still took 1 ms, and the event loop delay was only 13 ms.
+
+The main thread is fine, so this is not either of the first two problems. Next, check the thread pool: is the server making many calls that use it at that moment? [Part 1](/blog/nodejs-where-a-call-waits/#where-a-call-goes) lists them. Here the answer is yes: `crypto.pbkdf2()` runs on the thread pool, where the four threads work on the first four hashes (done after 167–224 ms), then on the other four (done after 311–390 ms). `dns.lookup()` needs the pool too ([part 1](/blog/nodejs-where-a-call-waits/)), and it is ninth in line: the threads that come free first go to the four waiting hashes, so the lookup gets a thread only when the first of those is done, a little after 300 ms. That is why a lookup sent at 50 ms took 255 ms. `http.get()` to a host name calls `dns.lookup()` first, so every outgoing request that has to open a new connection is slowed by that much.
+
+**The fix.** Make the pool bigger when you start Node.js:
+
+```bash
+UV_THREADPOOL_SIZE=16 node server.js
+```
+
+The eight hashes now run at the same time (done after 158–233 ms), some threads are left free, and the lookup takes under 1 ms. That the wait disappears with a bigger pool confirms it was the pool's queue. Two limits:
+
+- It helps only if a thread is left free. With the size set to 8, the eight hashes filled the pool exactly and the lookup still waited 124 ms.
+- A bigger pool only removes the queue; it does not make each hash faster ([part 2](/blog/nodejs-thread-pool-queue/)).
+
+## Other Problems of the Same Kind
+
+These three also keep the main thread busy, so they raise the event loop delay and are found in the same way as symptoms 1 and 2:
+
+- **Parsing a very large JSON string.** `JSON.parse()` on a 22 MB string took 94 ms in my test. The guide above calls this JSON DOS.
+- **Adding `process.nextTick()` callbacks without end.** I added three million in a row, and a timer set for 10 ms ran at 148 ms; [part 3](/blog/nodejs-event-loop-phases/#why-io-always-gets-its-turn) explains why.
+- **Synchronous calls inside a request's callback**, such as `fs.readFileSync()` ([part 1](/blog/nodejs-where-a-call-waits/)).
+
+## Key Points
+
+- When a server is slow, measure the event loop delay first. A large number means the main thread is being kept busy; an unchanged number means look at the thread pool, or at the outside services the server calls.
+- Main thread kept busy: use `--cpu-prof` to find the function. Fix it if it is a mistake; if the work really takes that long, move it to a worker thread.
+- Thread pool queueing: start Node.js with a bigger `UV_THREADPOOL_SIZE`, so that a thread is left free.
+
+## Check Yourself
+
+1. Requests are slow, but the event loop delay is still about 11 ms. Where do you look next?
+
+   <details>
+   <summary>Answer</summary>
+
+   Not at the main thread: an unchanged event loop delay means it is not being kept busy. Look at the thread pool first: the slow work may be waiting in the queue for a pool thread, like the `dns.lookup()` behind the password hashes. If the pool is not busy either, the wait is outside Node.js, for example in a database.
+
+   </details>
+
+2. The event loop delay rises to 3 seconds. How do you find the function that causes it?
+
+   <details>
+   <summary>Answer</summary>
+
+   Start Node.js with `--cpu-prof`, cause the problem again, let the process exit normally, then open the `.cpuprofile` file it wrote and sort by the time each function used itself.
+
+   </details>
+
+3. A report takes 500 ms to build and the code has no mistake. How do you keep other requests from waiting for it?
+
+   <details>
+   <summary>Answer</summary>
+
+   Move the work to a worker thread. The report still takes about 500 ms, but the main thread stays free and handles other requests as usual.
+
+   </details>

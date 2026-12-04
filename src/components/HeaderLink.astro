@@ -5,8 +5,8 @@ import { stripLocale } from '../i18n/locales';
 type Props = HTMLAttributes<'a'>;
 
 const { href, class: className, ...props } = Astro.props;
-// Compare without the locale prefix, so `/zh-tw/blog/` marks the Blog link active.
-const section = (path: string) => stripLocale(path).match(/[^\/]+/g)?.[0] ?? '';
+// Compare without the locale prefix, so `/zh-tw/blog/` marks the Blog link active. A series page lists posts, so it belongs to Blog.
+const section = (path: string) => (stripLocale(path).match(/[^\/]+/g)?.[0] ?? '').replace(/^series$/, 'blog');
 const isActive = section(String(href)) === section(Astro.url.pathname);
 ---
 

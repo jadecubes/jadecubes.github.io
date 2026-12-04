@@ -3,8 +3,10 @@ title: 'Node.js 的一次调用在哪里等待'
 description: '调用 fs.readFile() 或 http.get() 时，等待发生在哪里：线程池，还是操作系统？为什么线程池一忙，连查询主机名都会变慢？'
 pubDate: 2026-12-01
 series:
+  id: nodejs
   title: 'Node.js 如何运行你的代码'
   part: 1
+  summary: 'Node.js 怎么用一个 JavaScript 线程同时处理很多请求：调用在哪里等待、线程池、事件循环、回调的执行顺序，以及服务器变慢时怎么找出原因。'
 level: beginner
 prerequisites:
   - '基本的 JavaScript'
@@ -16,7 +18,7 @@ import CallPath from '../../../components/node/CallPath.astro';
 
 Node.js 只用一个线程执行你的 JavaScript，一个 Node.js 服务器进程却能同时处理许多请求。它做得到，是因为它的 I/O 函数不等结果就返回。慢的部分交给 libuv，也就是 Node.js 底层的 C 库；libuv 再把工作转给一个小型的线程池，或交给操作系统。工作完成后，事件循环再执行你的回调。
 
-这个系列用五篇文章讲解这套机制，每篇一张可以操作的图。本篇看一次调用经过哪些层、在哪里等待。图里的每个数字，都是我在自己的笔记本电脑上用 macOS 版 Node.js 24.19 实际运行测得的。这些图回放的是稍作取整的测量结果，并不是在你的浏览器里运行 Node.js。你测到的数字会不一样，但规律应该相同。
+这个系列用六篇文章讲解这套机制，每篇一张可以操作的图。本篇看一次调用经过哪些层、在哪里等待。图里的每个数字，都是我在自己的笔记本电脑上用 macOS 版 Node.js 24.19 实际运行测得的。这些图回放的是稍作取整的测量结果，并不是在你的浏览器里运行 Node.js。你测到的数字会不一样，但规律应该相同。
 
 **读完这个系列，你能回答：**
 
@@ -25,6 +27,7 @@ Node.js 只用一个线程执行你的 JavaScript，一个 Node.js 服务器进�
 3. 事件循环是另一个线程吗？一个主线程怎么同时等很多事？（[第三篇](/zh-cn/blog/nodejs-event-loop-phases/)）
 4. `process.nextTick()`、promise、`setImmediate()`、`setTimeout(…, 0)` 谁先执行？（[第四篇](/zh-cn/blog/nodejs-callback-order/)）
 5. 一段慢的 JavaScript 为什么会让定时器和其他请求都等？（[第五篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/)）
+6. 服务器变慢时，怎么分辨是主线程忙还是线程池忙？该怎么改？（[第六篇](/zh-cn/blog/nodejs-finding-what-is-slow/)）
 
 每篇标题下方标了难度。只想读入门的话，看第一、二、五篇就够；第四篇不必先读第三篇。
 

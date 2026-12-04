@@ -1,0 +1,208 @@
+---
+title: 'Node.js 伺服器變慢時，怎麼找出原因'
+description: '同一個伺服器的三種變慢：一個慢的正規表示式、一份要算很久的報表、一波登入。先量事件迴圈延遲，分辨是主執行緒忙還是執行緒池忙，再對症修正。'
+pubDate: 2026-12-04
+series:
+  id: nodejs
+  title: 'Node.js 如何執行你的程式'
+  part: 6
+level: intermediate
+prerequisites:
+  - '第一篇、第二篇和第五篇'
+---
+
+import SlowServer from '../../../components/node/SlowServer.astro';
+
+前五篇說明機制，這篇反過來從症狀出發：伺服器變慢了，怎麼知道是哪一種慢、該怎麼改？用到的名詞在第一篇的[先備知識](/zh-tw/blog/nodejs-where-a-call-waits/#先備知識)說明。文中的數字是在我的筆電（12 核心）上用 macOS 版 Node.js 24.19 測得的；圖重播的是測量結果，並不是在你的瀏覽器裡執行 Node.js。
+
+## 先分辨：主執行緒忙，還是執行緒池忙？
+
+前幾篇看到，工作會卡在兩個地方：
+
+- **主執行緒**：一段 JavaScript 執行太久，其他 callback 全部要等（[第五篇](/zh-tw/blog/nodejs-slow-code-blocks-everything/)）。
+- **執行緒池**：四條執行緒都在忙，新的工作只能排隊（[第二篇](/zh-tw/blog/nodejs-thread-pool-queue/)）。
+
+兩種的修法不同，所以第一步是分辨是哪一種。Node.js 內建的 [`monitorEventLoopDelay()`](https://nodejs.org/api/perf_hooks.html#perf_hooksmonitoreventloopdelayoptions) 可以量「事件迴圈延遲」：它設一個每 10 ms 該執行一次的計時器，記錄每次執行實際上和前一次隔了多久。主執行緒被占住時計時器跑不了，所以被占住越久，量到的數字就越大。下面的程式每秒印出這一秒內的最大值：
+
+```js
+const { monitorEventLoopDelay } = require('node:perf_hooks');
+
+const delay = monitorEventLoopDelay();
+delay.enable();
+setInterval(() => {
+  // delay.max 的單位是奈秒，除以 1e6 換成毫秒
+  console.log(`event loop delay: up to ${Math.round(delay.max / 1e6)} ms`);
+  delay.reset();
+}, 1000);
+```
+
+在我的筆電上，伺服器沒事做時它印出 11 ms 左右。這就是計時器兩次執行之間的 10 ms，所以 11 ms 左右代表沒有延遲。判讀方法：
+
+- 請求變慢，這個數字也變大：主執行緒被占住了。下一步是找出哪個函式占住它。
+- 請求變慢，這個數字卻沒變：主執行緒沒事，請求是在別的地方等：執行緒池，或 Node.js 以外的東西，例如資料庫。
+
+## 範例伺服器
+
+下面的伺服器有三個各帶一個問題的路由，再加上什麼都不做的 `/health`，用來看其他請求有沒有被拖累。第五個路由 `/lookup` 會計時一次主機名稱查詢，症狀三會用到。上面那段測量程式也放在這個檔案裡。
+
+```js
+const http = require('node:http');
+const crypto = require('node:crypto');
+const dns = require('node:dns');
+
+function isValidName(name) {
+  return /^(\w+\s?)+$/.test(name);
+}
+
+function buildReport() {
+  let total = 0;
+  for (let i = 0; i < 6e8; i++) total += i % 7;
+  return total;
+}
+
+http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const send = (body) => res.end(String(body));
+  if (url.pathname === '/health') return send('ok');
+  if (url.pathname === '/signup') return send(isValidName(url.searchParams.get('name')));
+  if (url.pathname === '/report') return send(buildReport());
+  if (url.pathname === '/login') return crypto.pbkdf2('password', 'salt', 600000, 64, 'sha512', () => send('ok'));
+  if (url.pathname === '/lookup') {
+    const start = performance.now();
+    return dns.lookup('localhost', () => send((performance.now() - start).toFixed(1)));
+  }
+  res.statusCode = 404;
+  send('not found');
+}).listen(3999, '127.0.0.1');
+
+process.on('SIGINT', () => process.exit()); // 按 Ctrl+C 時正常結束，下面的 --cpu-prof 才寫得出檔案
+```
+
+把檔案存成 `server.js`，用 `node server.js` 啟動；事件迴圈延遲每秒會印在這個終端機裡。伺服器沒有其他工作時，`/health` 花 1 ms，`/lookup` 回報查主機名稱花不到 1 ms（伺服器啟動後的第一次約 4 ms）。
+
+為了把時間量到毫秒，我用另一個程式送出請求。你可以用 `curl` 看到同樣的現象。每個指令都是先送出慢的請求，等 50 ms，再計時被拖累的那個請求。三個指令依序對應症狀一、二、三：
+
+```bash
+curl -s -o /dev/null 'http://127.0.0.1:3999/signup?name=aaaaaaaaaaaaaaaaaaaaaaaaaa!' & sleep 0.05; curl -w ' %{time_total} s\n' http://127.0.0.1:3999/health
+curl -s -o /dev/null http://127.0.0.1:3999/report & sleep 0.05; curl -w ' %{time_total} s\n' http://127.0.0.1:3999/health
+for i in 1 2 3 4 5 6 7 8; do curl -s -o /dev/null http://127.0.0.1:3999/login & done; sleep 0.05; curl -w ' ms\n' http://127.0.0.1:3999/lookup; curl -w ' %{time_total} s\n' http://127.0.0.1:3999/health
+```
+
+下圖是三個症狀的測量結果。選一個症狀，看誰在忙、誰在等；再勾選修正，比較前後。圖下面的三節說明每個症狀是怎麼查出來的。
+
+<SlowServer locale="zh-tw" />
+
+## 症狀一：一個請求卡住整台伺服器
+
+送出 `/signup`，`name` 是 26 個 `a` 後面接一個 `!`；50 ms 後再送 `/health`。結果 `/signup` 花了 3132 ms，`/health` 花了 3079 ms。事件迴圈延遲印出 3137 ms，所以是主執行緒被占住。
+
+**找出是哪個函式。** 先停掉伺服器，再用 `node --cpu-prof server.js` 重新啟動，重現問題，再按 Ctrl+C。Node.js 會在結束前，在目前的資料夾[寫出一個 `.cpuprofile` 檔](https://nodejs.org/api/cli.html#--cpu-prof)，記錄每個函式用了多少 CPU 時間。用 Chrome DevTools 或 VS Code 開啟它，依函式自己用掉的時間（Self Time 欄）排序。跳過名稱有括號的那幾列：`(idle)` 是伺服器等請求的時間，`(program)` 是花在 Node.js 本身的時間。伺服器開得越久，這兩個數字都越大。第一個真正的函式就是 `isValidName`：3014 ms。同樣的請求再送一次會比較快（這裡約 0.4 秒），而且時間會記在以這個正規表示式命名的那一列，因為 V8 在第一次使用之後會編譯它。
+
+**原因。** `(\w+\s?)+` 裡的空白可有可無，所以一串 `a` 有很多種分組方式：`aaa` 可以是 `aaa`、`aa|a`、`a|aa` 或 `a|a|a`。結尾的 `!` 讓比對失敗，引擎只好把每一種分法都試過才能確定不符合。我另外量了 23 到 26 個 `a`，每次都重新啟動伺服器：每多一個字元，時間就加倍。
+
+**修正。** 改成每個字元只有一種比對方式的寫法，並且限制輸入長度：
+
+```js
+function isValidName(name) {
+  return typeof name === 'string' && name.length <= 100 && /^\w+( \w+)*$/.test(name);
+}
+```
+
+新的寫法稍微嚴格一點：單字和單字之間只能有一個空格，結尾也不能是空白。
+
+同樣的輸入現在 1 ms 就回應，`/health` 也是 1 ms。Node.js 的指南 [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) 把這類問題叫做 REDOS。
+
+## 症狀二：產生報表時其他請求變慢
+
+送出 `/report`，50 ms 後送 `/health`。`/report` 花了 506 ms，`/health` 花了 455 ms，事件迴圈延遲印出 507 ms：又是主執行緒。另外用 `--cpu-prof` 再跑一次，`.cpuprofile` 檔裡第一個真正的函式是 `buildReport`，514 ms。
+
+這次程式沒有寫錯，報表就是要算這麼久。這裡只有半秒；如果要算十秒，其他請求就全部等十秒，健康檢查也會逾時。
+
+**修正。** 把計算移到 worker 執行緒（[第五篇](/zh-tw/blog/nodejs-slow-code-blocks-everything/)提過），主執行緒只等結果：
+
+```js
+// report-worker.js: buildReport() 從 server.js 搬到這裡
+const { parentPort } = require('node:worker_threads');
+
+function buildReport() {
+  let total = 0;
+  for (let i = 0; i < 6e8; i++) total += i % 7;
+  return total;
+}
+
+parentPort.postMessage(buildReport());
+```
+
+```js
+// server.js
+const path = require('node:path');
+const { Worker } = require('node:worker_threads');
+
+// 在處理請求的 callback 裡，取代原本 /report 那一行：
+if (url.pathname === '/report') {
+  const worker = new Worker(path.join(__dirname, 'report-worker.js'));
+  return worker.once('message', send);
+}
+```
+
+`/report` 還是要 514 ms，但 `/health` 回到 1 ms，事件迴圈延遲是 13 ms。這裡為了簡短，每個請求都新開一條 worker 執行緒；真正的服務通常會讓幾條 worker 執行緒輪流接工作。
+
+## 症狀三：登入尖峰時對外請求變慢
+
+同時送出 8 個 `/login`，50 ms 後送 `/lookup` 和 `/health`。查主機名稱花了 255 ms，平常不到 1 ms。但 `/health` 還是 1 ms，事件迴圈延遲只有 13 ms。
+
+主執行緒沒事，所以不是前兩種問題。接著看執行緒池：這段時間伺服器是不是同時做了很多會用到執行緒池的呼叫？[第一篇](/zh-tw/blog/nodejs-where-a-call-waits/#一次呼叫經過哪些層)列出了有哪些。這裡正是如此：`crypto.pbkdf2()` 在執行緒池上算，四條執行緒先算前四個（167–224 ms 完成），再算後四個（311–390 ms 完成）。`dns.lookup()` 也要用執行緒池（[第一篇](/zh-tw/blog/nodejs-where-a-call-waits/)），它排在第九個：先空出來的執行緒會被還在等的四個雜湊拿走，要等到其中第一個算完（300 ms 出頭）才輪到它。所以 50 ms 時送出的查詢花了 255 ms。`http.get()` 連主機名稱時會先呼叫 `dns.lookup()`，所以伺服器對外的請求只要需要開新連線，都會慢這麼多。
+
+**修正。** 啟動時加大執行緒池：
+
+```bash
+UV_THREADPOOL_SIZE=16 node server.js
+```
+
+八個雜湊同時算（158–233 ms 完成），還有執行緒空著，查主機名稱不到 1 ms 就完成。加大執行緒池後就不用等，也證實了剛才是在執行緒池排隊。兩個限制：
+
+- 要有執行緒空著才有用。我設成 8 再測一次，八個雜湊剛好占滿，查主機名稱仍然等了 124 ms。
+- 加大執行緒池只是讓工作不用排隊，不會讓每個雜湊算得更快（[第二篇](/zh-tw/blog/nodejs-thread-pool-queue/)）。
+
+## 同一類的其他問題
+
+下面三種都是占住主執行緒，所以事件迴圈延遲都會變大，查法和症狀一、二相同：
+
+- **解析很大的 JSON。** 我測過：`JSON.parse()` 解析一個 22 MB 的字串花了 94 ms。上面那份指南把它叫做 JSON DOS。
+- **不斷加入 `process.nextTick()` callback。** 我連續加入三百萬個，設定 10 ms 後執行的計時器到 148 ms 才執行；原因在[第三篇](/zh-tw/blog/nodejs-event-loop-phases/#為什麼-io-一定輪得到)。
+- **在請求的 callback 裡用同步呼叫**，例如 `fs.readFileSync()`（[第一篇](/zh-tw/blog/nodejs-where-a-call-waits/)）。
+
+## 重點
+
+- 伺服器變慢時先量事件迴圈延遲。數字變大，是主執行緒被占住；數字沒變，去看執行緒池，或伺服器呼叫的外部服務。
+- 主執行緒被占住：用 `--cpu-prof` 找出是哪個函式。寫錯的改掉；本來就要算很久的，移到 worker 執行緒。
+- 執行緒池在排隊：啟動 Node.js 時加大 `UV_THREADPOOL_SIZE`，讓它有執行緒空著。
+
+## 自我檢查
+
+1. 請求變慢了，但事件迴圈延遲還是 11 ms 左右。接下來該查哪裡？
+
+   <details>
+   <summary>答案</summary>
+
+   不用查主執行緒：事件迴圈延遲沒變，表示它沒有被占住。先看執行緒池：變慢的工作可能在排隊等執行緒池的執行緒，例如排在密碼雜湊後面的 `dns.lookup()`。如果執行緒池也不忙，那就是在等 Node.js 以外的東西，例如資料庫。
+
+   </details>
+
+2. 事件迴圈延遲升到 3 秒。怎麼找出是哪個函式造成的？
+
+   <details>
+   <summary>答案</summary>
+
+   用 `node --cpu-prof` 啟動，重現問題後正常結束程式，再開啟寫出的 `.cpuprofile` 檔，依函式自己用掉的時間排序。
+
+   </details>
+
+3. 報表要算 500 ms，而且程式沒有寫錯。怎麼讓其他請求不必等它？
+
+   <details>
+   <summary>答案</summary>
+
+   把計算移到 worker 執行緒。報表還是要 500 ms 左右，但主執行緒空著，其他請求照常處理。
+
+   </details>

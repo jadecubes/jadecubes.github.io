@@ -17,8 +17,17 @@ const blog = defineCollection({
 			heroImage: z.optional(image()),
 			// Shown in link previews when the post is shared. Not displayed on the page.
 			socialImage: z.optional(image()),
-			// Posts with the same series title are listed together on each of their pages, in part order.
-			series: z.optional(z.object({ title: z.string(), part: z.number().int().positive() })),
+			// Posts with the same series id are listed together, in part order, on each of their pages and on the
+			// series page /series/<id>/. The post lists show the series as one entry, with the summary, which is
+			// written on one part, normally part 1.
+			series: z.optional(
+				z.object({
+					id: z.string().regex(/^[a-z0-9-]+$/),
+					title: z.string(),
+					part: z.number().int().positive(),
+					summary: z.optional(z.string()),
+				}),
+			),
 			// For tutorials: how hard the post is, and what the reader should know first. Shown under the title.
 			level: z.optional(z.enum(LEVELS)),
 			prerequisites: z.optional(z.array(z.string()).nonempty()),

@@ -1,7 +1,7 @@
 import rss from '@astrojs/rss';
 import { SITE_TITLE } from '../../consts';
-import { LOCALES, localeFromParam, localeParam, localizePath } from '../../i18n/locales';
-import { getPosts } from '../../i18n/posts';
+import { LOCALES, localeFromParam, localeParam } from '../../i18n/locales';
+import { getPosts, postPath } from '../../i18n/posts';
 import { UI } from '../../i18n/ui';
 
 export function getStaticPaths() {
@@ -17,7 +17,7 @@ export async function GET(context) {
 		site: context.site,
 		items: posts.map(({ post, slug }) => ({
 			...post.data,
-			link: localizePath(`/blog/${slug}/`, locale),
+			link: postPath(slug, locale),
 		})),
 	});
 }

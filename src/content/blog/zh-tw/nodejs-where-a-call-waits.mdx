@@ -3,8 +3,10 @@ title: 'Node.js 的一次呼叫在哪裡等待'
 description: '呼叫 fs.readFile() 或 http.get() 時，等待發生在哪裡：執行緒池，還是作業系統？為什麼執行緒池一忙，連查主機名稱都會變慢？'
 pubDate: 2026-12-01
 series:
+  id: nodejs
   title: 'Node.js 如何執行你的程式'
   part: 1
+  summary: 'Node.js 怎麼用一條 JavaScript 執行緒同時處理很多請求：呼叫在哪裡等待、執行緒池、事件迴圈、callback 的執行順序，以及伺服器變慢時怎麼找出原因。'
 level: beginner
 prerequisites:
   - '基本的 JavaScript'
@@ -16,7 +18,7 @@ import CallPath from '../../../components/node/CallPath.astro';
 
 Node.js 只用一條執行緒（thread）執行你的 JavaScript，一個 Node.js 伺服器程式卻能同時處理許多請求。它做得到，是因為它的 I/O 函式不等結果就返回。慢的部分交給 libuv，也就是 Node.js 底層的 C 函式庫；libuv 再把工作轉給一個小型的執行緒池（thread pool），或交給作業系統。工作完成後，事件迴圈（event loop）再執行你的回呼（callback）。
 
-這個系列用五篇文章說明這套機制，每篇一張可以操作的圖。本篇看一次呼叫經過哪些層、在哪裡等待。圖裡的每個數字，都是我在自己的筆電上用 macOS 版 Node.js 24.19 實際執行測得的。這些圖重播的是經過四捨五入的測量結果，並不是在你的瀏覽器裡執行 Node.js。你測到的數字會不一樣，但規律應該相同。
+這個系列用六篇文章說明這套機制，每篇一張可以操作的圖。本篇看一次呼叫經過哪些層、在哪裡等待。圖裡的每個數字，都是我在自己的筆電上用 macOS 版 Node.js 24.19 實際執行測得的。這些圖重播的是經過四捨五入的測量結果，並不是在你的瀏覽器裡執行 Node.js。你測到的數字會不一樣，但規律應該相同。
 
 **讀完這個系列，你能回答：**
 
@@ -25,6 +27,7 @@ Node.js 只用一條執行緒（thread）執行你的 JavaScript，一個 Node.j
 3. 事件迴圈是另一條執行緒嗎？一條主執行緒怎麼同時等很多事？（[第三篇](/zh-tw/blog/nodejs-event-loop-phases/)）
 4. `process.nextTick()`、promise、`setImmediate()`、`setTimeout(…, 0)` 誰先執行？（[第四篇](/zh-tw/blog/nodejs-callback-order/)）
 5. 一段慢的 JavaScript 為什麼會讓計時器和其他請求都等？（[第五篇](/zh-tw/blog/nodejs-slow-code-blocks-everything/)）
+6. 伺服器變慢時，怎麼分辨是主執行緒忙還是執行緒池忙？該怎麼改？（[第六篇](/zh-tw/blog/nodejs-finding-what-is-slow/)）
 
 每篇標題下方標了難度。只想讀入門的話，看第一、二、五篇就夠；第四篇不必先讀第三篇。
 

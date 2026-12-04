@@ -131,6 +131,8 @@
 	cursor: pointer;
 }
 .nd-check input {
+	/* A label that wraps must not squeeze the box. */
+	flex: none;
 	width: 18px;
 	height: 18px;
 	margin: 0.2em 0 0;

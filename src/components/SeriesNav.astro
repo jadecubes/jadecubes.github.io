@@ -1,7 +1,7 @@
 ---
 import type { CollectionEntry } from 'astro:content';
-import { getLocale, localizePath } from '../i18n/locales';
-import { getPosts } from '../i18n/posts';
+import { getLocale } from '../i18n/locales';
+import { getSeries, postPath, seriesPath } from '../i18n/posts';
 import { UI } from '../i18n/ui';
 
 interface Props {
@@ -13,20 +13,22 @@ interface Props {
 const { series, place } = Astro.props;
 const locale = getLocale(Astro.url.pathname);
 const text = UI[locale];
-const parts = (await getPosts(locale))
-	.filter(({ post }) => post.data.series?.title === series.title)
-	.sort((a, b) => a.post.data.series!.part - b.post.data.series!.part)
-	.map(({ post, slug }) => ({ title: post.data.title, part: post.data.series!.part, level: post.data.level, href: localizePath(`/blog/${slug}/`, locale) }));
+const parts = (await getSeries(locale, series.id)).parts.map(({ post, slug }) => ({
+	title: post.data.title,
+	part: post.data.series!.part,
+	level: post.data.level,
+	href: postPath(slug, locale),
+}));
 const next = parts.find((other) => other.part > series.part);
 ---
 
 {
 	place === 'top' ? (
 		<nav class="series" aria-label={series.title}>
-			<p>{text.seriesIntro(series.part, parts.length, series.title)}</p>
+			<p><a href={seriesPath(series.id, locale)}>{text.seriesIntro(series.part, parts.length, series.title)}</a></p>
 			<ol>
 				{parts.map((other) => (
-					<li>{other.part === series.part ? <strong aria-current="page">{other.title}</strong> : <a href={other.href}>{other.title}</a>}{other.level && <>{' '}<span class="level">{text.levels[other.level]}</span></>}</li>
+					<li value={other.part}>{other.part === series.part ? <strong aria-current="page">{other.title}</strong> : <a href={other.href}>{other.title}</a>}{other.level && <>{' '}<span class="level">{text.levels[other.level]}</span></>}</li>
 				))}
 			</ol>
 		</nav>

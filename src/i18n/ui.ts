@@ -24,6 +24,10 @@ interface UiText {
 	seriesIntro: (part: number, total: number, title: string) => string;
 	/** Before the link to the next part, at the end of a post. */
 	nextPart: string;
+	/** A series in a list of posts: what it is, and the link to its page. */
+	seriesCount: (total: number) => string;
+	viewSeries: string;
+	viewSeriesLabel: (title: string) => string;
 	/** Labels for a tutorial's difficulty and what to know first, under its title. */
 	levelLabel: string;
 	levels: Record<(typeof LEVELS)[number], string>;
@@ -53,6 +57,9 @@ export const UI: Record<Locale, UiText> = {
 		lastUpdatedOn: 'Last updated on',
 		seriesIntro: (part, total, title) => `Part ${part} of ${total} in the series “${title}”:`,
 		nextPart: 'Next part: ',
+		seriesCount: (total) => `Series of ${total} ${total === 1 ? 'article' : 'articles'}`,
+		viewSeries: 'See all parts →',
+		viewSeriesLabel: (title) => `See all parts of ${title}`,
 		levelLabel: 'Level: ',
 		levels: { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' },
 		prerequisitesLabel: 'Know first: ',
@@ -79,6 +86,9 @@ export const UI: Record<Locale, UiText> = {
 		lastUpdatedOn: '最後更新於',
 		seriesIntro: (part, total, title) => `這是系列「${title}」${total} 篇中的第 ${part} 篇：`,
 		nextPart: '下一篇：',
+		seriesCount: (total) => `系列，共 ${total} 篇`,
+		viewSeries: '查看各篇 →',
+		viewSeriesLabel: (title) => `查看「${title}」的各篇`,
 		levelLabel: '難度：',
 		levels: { beginner: '入門', intermediate: '中級', advanced: '進階' },
 		prerequisitesLabel: '需要先懂：',
@@ -105,6 +115,9 @@ export const UI: Record<Locale, UiText> = {
 		lastUpdatedOn: '最后更新于',
 		seriesIntro: (part, total, title) => `这是系列“${title}”${total} 篇中的第 ${part} 篇：`,
 		nextPart: '下一篇：',
+		seriesCount: (total) => `系列，共 ${total} 篇`,
+		viewSeries: '查看各篇 →',
+		viewSeriesLabel: (title) => `查看“${title}”的各篇`,
 		levelLabel: '难度：',
 		levels: { beginner: '入门', intermediate: '中级', advanced: '进阶' },
 		prerequisitesLabel: '需要先懂：',

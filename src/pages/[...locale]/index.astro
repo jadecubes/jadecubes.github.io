@@ -31,7 +31,7 @@ const text = UI[locale];
 		<main>
 			<h1>{text.homeGreeting}</h1>
 			<p>
-				{text.homeIntro}
+				{text.homeIntro}{locale === 'en' && ' '}
 				<a href={localizePath('/about/', locale)}>{text.homeMoreAboutMe}</a>{locale === 'en' ? '.' : '。'}
 			</p>
 			<h2>{text.latestPosts}</h2>

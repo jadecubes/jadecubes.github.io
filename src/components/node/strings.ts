@@ -89,6 +89,25 @@ interface BlockingText {
 	summaryOn: string;
 }
 
+export const SLOW_CASES = ['signup', 'report', 'login'] as const;
+export type SlowCase = (typeof SLOW_CASES)[number];
+
+interface SlowServerText {
+	label: string;
+	pickLabel: string;
+	lanes: Record<'main' | 'pool' | 'worker', string>;
+	free: string;
+	/** What a busy thread is doing and for how long, e.g. "building the report, 506 ms". */
+	busy: (what: string, ms: number) => string;
+	/** A thread's name and its state, e.g. "Main thread: free". */
+	row: (who: string, state: string) => string;
+	/** How long the request that suffers took. */
+	answered: (what: string, ms: number) => string;
+	delay: (ms: number) => string;
+	axis: string;
+	cases: Record<SlowCase, { option: string; work: string; victim: string; fix: string; before: string; after: string }>;
+}
+
 export interface NodeDiagramText {
 	common: CommonText;
 	callPath: CallPathText;
@@ -96,6 +115,7 @@ export interface NodeDiagramText {
 	loopTurn: LoopTurnText;
 	threadPool: ThreadPoolText;
 	blocking: BlockingText;
+	slowServer: SlowServerText;
 }
 
 export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
@@ -435,6 +455,43 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			summaryOff: '12 runs, about 100 ms apart.',
 			summaryOn: '7 runs. The run due at about 300 ms happens late, at 851 ms, because a timer callback can run only when the main thread is free again. The runs due at 400–800 ms never happen: setInterval() does not make up missed runs.',
 		},
+		slowServer: {
+			label: 'Three ways one server gets slow: who is busy and who waits, before and after the fix',
+			pickLabel: 'Symptom',
+			lanes: { main: 'Main thread', pool: 'Thread pool', worker: 'Worker thread' },
+			free: 'free',
+			busy: (what, ms) => `${what}, ${ms < 1 ? 'under\u00a01' : ms}\u00a0ms`,
+			row: (who, state) => `${who}: ${state}`,
+			answered: (what, ms) => `${what}: took ${ms < 1 ? 'under\u00a01' : ms}\u00a0ms`,
+			delay: (ms) => `Event loop delay: up to ${ms}\u00a0ms`,
+			axis: 'Time since the first request (ms)',
+			cases: {
+				signup: {
+					option: 'One request blocks all',
+					work: 'matching the regular expression',
+					victim: '/health request',
+					fix: 'Apply the fix: rewrite the regular expression',
+					before: 'One regular-expression match keeps the main thread busy for 3132 ms. The /health request, sent 50 ms after it, is handled only when the match ends. The event loop delay rises to 3137 ms, which says the problem is on the main thread.',
+					after: 'After the rewrite, the same request is answered in 1 ms, and so is /health. The event loop delay is back to its quiet value of 11 ms.',
+				},
+				report: {
+					option: 'A report blocks the rest',
+					work: 'building the report',
+					victim: '/health request',
+					fix: 'Apply the fix: build the report on a worker thread',
+					before: 'The report loop keeps the main thread busy for 506 ms, so the /health request sent 50 ms after it waits 455 ms. The event loop delay is 507 ms: the main thread again.',
+					after: 'The report still takes 514 ms, but on a worker thread. The main thread stays free, so /health is answered in 1 ms.',
+				},
+				login: {
+					option: 'Logins slow outgoing calls',
+					work: 'hashing 8 passwords',
+					victim: 'Host-name lookup',
+					fix: 'Apply the fix: start Node.js with UV_THREADPOOL_SIZE=16',
+					before: 'Eight password hashes fill the pool’s four threads. The host-name lookup, sent 50 ms after them, waits in the queue and takes 255 ms. The main thread is free and the event loop delay is only 13 ms: the problem is in the thread pool, not on the main thread.',
+					after: 'With 16 pool threads, the eight hashes run at the same time and threads are left over. The lookup takes under 1 ms.',
+				},
+			},
+		},
 	},
 	'zh-tw': {
 		common: { back: '上一步', next: '下一步', play: '播放', reset: '從頭開始', step: '第 {current} 步，共 {total} 步', empty: '空', noScript: '這張圖需要 JavaScript 才能操作。' },
@@ -772,6 +829,43 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			summaryOff: '12 次觸發，每次相隔約 100 ms。',
 			summaryOn: '7 次觸發。原本約 300 ms 該觸發的那次延到 851 ms 才執行，因為計時器的 callback 要等主執行緒空下來才能跑。400–800 ms 該觸發的那幾次則完全沒有發生：setInterval() 不會補跑錯過的次數。',
 		},
+		slowServer: {
+			label: '同一個伺服器的三種變慢：誰在忙、誰在等，修正前後的差別',
+			pickLabel: '症狀',
+			lanes: { main: '主執行緒', pool: '執行緒池', worker: 'worker 執行緒' },
+			free: '空閒',
+			busy: (what, ms) => `${what}，${ms < 1 ? '不到\u00a01' : ms}\u00a0ms`,
+			row: (who, state) => `${who}：${state}`,
+			answered: (what, ms) => `${what}：花了${ms < 1 ? '不到\u00a01' : ` ${ms}`}\u00a0ms`,
+			delay: (ms) => `事件迴圈延遲：最高 ${ms}\u00a0ms`,
+			axis: '第一個請求送出後的時間（ms）',
+			cases: {
+				signup: {
+					option: '一個請求卡住整台伺服器',
+					work: '比對正規表示式',
+					victim: '/health 請求',
+					fix: '套用修正：改寫正規表示式',
+					before: '一次正規表示式比對占住主執行緒 3132 ms。晚 50 ms 送出的 /health 請求，要等比對結束才被處理。事件迴圈延遲升到 3137 ms，表示問題在主執行緒。',
+					after: '改寫後，同一個請求 1 ms 就收到回應，/health 也是。事件迴圈延遲回到平靜時的 11 ms。',
+				},
+				report: {
+					option: '產生報表時其他請求變慢',
+					work: '產生報表',
+					victim: '/health 請求',
+					fix: '套用修正：在 worker 執行緒上產生報表',
+					before: '產生報表的迴圈占住主執行緒 506 ms，晚 50 ms 送出的 /health 請求等了 455 ms。事件迴圈延遲是 507 ms：問題同樣在主執行緒。',
+					after: '報表還是要算 514 ms，但改在 worker 執行緒上算。主執行緒空著，所以 /health 1 ms 就收到回應。',
+				},
+				login: {
+					option: '登入尖峰時對外請求變慢',
+					work: '計算 8 個密碼雜湊',
+					victim: '查主機名稱',
+					fix: '套用修正：用 UV_THREADPOOL_SIZE=16 啟動 Node.js',
+					before: '八個密碼雜湊占滿執行緒池的四條執行緒。晚 50 ms 送出的主機名稱查詢在佇列裡等，花了 255 ms。主執行緒空著，事件迴圈延遲只有 13 ms：問題不在主執行緒，在執行緒池。',
+					after: '執行緒池有 16 條執行緒時，八個雜湊同時計算，還有執行緒空著。查主機名稱不到 1 ms 就完成。',
+				},
+			},
+		},
 	},
 	'zh-cn': {
 		common: { back: '上一步', next: '下一步', play: '播放', reset: '从头开始', step: '第 {current} 步，共 {total} 步', empty: '空', noScript: '这张图需要 JavaScript 才能操作。' },
@@ -1108,6 +1202,43 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			missed: '空心点：没有循环时，这几次触发发生的时间。',
 			summaryOff: '触发 12 次，每次间隔约 100 ms。',
 			summaryOn: '触发 7 次。原本约 300 ms 应该触发的那次推迟到 851 ms 才执行，因为定时器的回调要等主线程空下来才能运行。400–800 ms 应该触发的那几次则根本没有发生：setInterval() 不会补跑错过的次数。',
+		},
+		slowServer: {
+			label: '同一个服务器的三种变慢：谁在忙、谁在等，修正前后的差别',
+			pickLabel: '症状',
+			lanes: { main: '主线程', pool: '线程池', worker: 'worker 线程' },
+			free: '空闲',
+			busy: (what, ms) => `${what}，${ms < 1 ? '不到\u00a01' : ms}\u00a0ms`,
+			row: (who, state) => `${who}：${state}`,
+			answered: (what, ms) => `${what}：花了${ms < 1 ? '不到\u00a01' : ` ${ms}`}\u00a0ms`,
+			delay: (ms) => `事件循环延迟：最高 ${ms}\u00a0ms`,
+			axis: '第一个请求发出后的时间（ms）',
+			cases: {
+				signup: {
+					option: '一个请求阻塞整台服务器',
+					work: '匹配正则表达式',
+					victim: '/health 请求',
+					fix: '应用修正：改写正则表达式',
+					before: '一次正则表达式匹配占住主线程 3132 ms。晚 50 ms 发出的 /health 请求，要等匹配结束才被处理。事件循环延迟升到 3137 ms，说明问题在主线程。',
+					after: '改写后，同一个请求 1 ms 就收到响应，/health 也是。事件循环延迟回到平静时的 11 ms。',
+				},
+				report: {
+					option: '生成报表时其他请求变慢',
+					work: '生成报表',
+					victim: '/health 请求',
+					fix: '应用修正：在 worker 线程上生成报表',
+					before: '生成报表的循环占住主线程 506 ms，晚 50 ms 发出的 /health 请求等了 455 ms。事件循环延迟是 507 ms：问题同样在主线程。',
+					after: '报表还是要算 514 ms，但改在 worker 线程上算。主线程空着，所以 /health 1 ms 就收到响应。',
+				},
+				login: {
+					option: '登录高峰时对外请求变慢',
+					work: '计算 8 个密码哈希',
+					victim: '查询主机名',
+					fix: '应用修正：用 UV_THREADPOOL_SIZE=16 启动 Node.js',
+					before: '八个密码哈希占满线程池的四个线程。晚 50 ms 发出的主机名查询在队列里等，花了 255 ms。主线程空着，事件循环延迟只有 13 ms：问题不在主线程，在线程池。',
+					after: '线程池有 16 个线程时，八个哈希同时计算，还有线程空着。查询主机名不到 1 ms 就完成。',
+				},
+			},
 		},
 	},
 };

@@ -1,0 +1,186 @@
+---
+import './diagram.css';
+import type { Locale } from '../../i18n/locales';
+import { NODE_DIAGRAM_TEXT, SLOW_CASES, type SlowCase } from './strings';
+
+interface Props {
+	locale: Locale;
+}
+
+const { locale } = Astro.props;
+const { common, slowServer: text } = NODE_DIAGRAM_TEXT[locale];
+
+type Who = 'main' | 'pool' | 'worker';
+/** One measured run. `busy` is how long each thread worked from 0 ms; a thread not listed was free. */
+interface Run {
+	busy: Partial<Record<Who, number>>;
+	/** The request that suffers was sent at `sent` ms and answered `took` ms later. */
+	sent: number;
+	took: number;
+	/** The highest event loop delay the server printed during the run. */
+	delay: number;
+}
+/** Measured on the article's server; both runs of a symptom share one time axis of `span` ms. */
+const RUNS: Record<SlowCase, { span: number; before: Run; after: Run }> = {
+	signup: {
+		span: 3200,
+		before: { busy: { main: 3132 }, sent: 50, took: 3079, delay: 3137 },
+		after: { busy: { main: 0.5 }, sent: 50, took: 1, delay: 11 },
+	},
+	report: {
+		span: 600,
+		before: { busy: { main: 506 }, sent: 50, took: 455, delay: 507 },
+		after: { busy: { worker: 514 }, sent: 50, took: 1, delay: 13 },
+	},
+	login: {
+		span: 400,
+		before: { busy: { pool: 390 }, sent: 50, took: 255, delay: 13 },
+		after: { busy: { pool: 233 }, sent: 50, took: 0.7, delay: 12 },
+	},
+};
+const percent = (ms: number, span: number) => `${(ms / span) * 100}%`;
+const panels = SLOW_CASES.flatMap((id) =>
+	(['before', 'after'] as const).map((when) => {
+		const { span } = RUNS[id];
+		const run = RUNS[id][when];
+		// The worker thread exists only in the run that uses one.
+		const lanes = (['main', 'pool', 'worker'] as const)
+			.filter((who) => who !== 'worker' || run.busy.worker !== undefined)
+			.map((who) => {
+				const ms = run.busy[who];
+				return { who, ms, line: text.row(text.lanes[who], ms === undefined ? text.free : text.busy(text.cases[id].work, ms)) };
+			});
+		return { id, when, span, run, lanes };
+	}),
+);
+---
+
+<!-- Every run is drawn here; the script shows the one the reader picked and puts its summary in the status line. -->
+<figure class="nd-figure" data-nd="slowserver">
+	<figcaption>{text.label}</figcaption>
+	<noscript><p class="nd-status">{common.noScript}</p></noscript>
+	<label class="nd-controls">
+		<span class="nd-group-label">{text.pickLabel}</span>
+		<select class="nd-select" data-case autocomplete="off">
+			{SLOW_CASES.map((id) => <option value={id}>{text.cases[id].option}</option>)}
+		</select>
+	</label>
+	<label class="nd-check">
+		<input type="checkbox" data-fixed autocomplete="off" />
+		{SLOW_CASES.map((id, index) => <span data-fix={id} hidden={index > 0}>{text.cases[id].fix}</span>)}
+	</label>
+
+	{
+		panels.map(({ id, when, span, run, lanes }, index) => (
+			<div class="ss-panel" data-panel={`${id}-${when}`} data-summary={text.cases[id][when]} hidden={index > 0}>
+				{lanes.map(({ who, ms, line }) => (
+					<div class="ss-row">
+						<div>{line}</div>
+						<div class="ss-track">{ms !== undefined && <span class={`ss-bar ss-${who}`} style={`width: ${percent(ms, span)}`} />}</div>
+					</div>
+				))}
+				<div class="ss-row">
+					<div>{text.answered(text.cases[id].victim, run.took)}</div>
+					<div class="ss-track">
+						<span class="ss-bar ss-wait" style={`left: ${percent(run.sent, span)}; width: ${percent(run.took, span)}`} />
+					</div>
+				</div>
+				<div class="ss-axis" aria-hidden="true">
+					{[0, span / 2, span].map((ms) => <span style={`left: ${percent(ms, span)}`}>{ms}</span>)}
+				</div>
+				<div class="nd-group-label ss-axis-title">{text.axis}</div>
+				<p class="ss-delay">{text.delay(run.delay)}</p>
+			</div>
+		))
+	}
+	<p class="nd-status" aria-live="polite" data-status>{text.cases[panels[0].id][panels[0].when]}</p>
+</figure>
+
+<style>
+	.ss-panel {
+		margin-top: 1em;
+	}
+	.ss-row {
+		margin-top: 0.6em;
+		font-size: 0.9em;
+	}
+	.ss-track {
+		position: relative;
+		height: 1.1em;
+		margin-top: 0.2em;
+		border-bottom: 2px solid rgb(var(--gray-light));
+	}
+	/* Even a 1 ms bar stays visible. */
+	.ss-bar {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 0;
+		min-width: 4px;
+		border-radius: 4px 4px 0 0;
+	}
+	/* The same colors as the other diagrams: yellow for your JavaScript's thread, orange for the pool. */
+	.ss-main {
+		background: var(--nd-js);
+	}
+	.ss-pool {
+		background: var(--nd-pool);
+	}
+	.ss-worker {
+		background: var(--nd-blue);
+	}
+	/* Striped: this request is not being worked on, it is waiting. */
+	.ss-wait {
+		background: repeating-linear-gradient(135deg, rgb(var(--gray)) 0 4px, transparent 4px 8px);
+		border: 1px solid rgb(var(--gray));
+		border-bottom: none;
+	}
+	.ss-axis {
+		position: relative;
+		height: 1.5em;
+		margin-top: 0.3em;
+		color: rgb(var(--gray));
+		font-size: 0.8em;
+	}
+	.ss-axis span {
+		position: absolute;
+		transform: translateX(-50%);
+	}
+	.ss-axis span:first-child {
+		transform: none;
+	}
+	.ss-axis span:last-child {
+		transform: translateX(-100%);
+	}
+	.ss-axis-title {
+		text-align: center;
+		font-size: 0.85em;
+	}
+	.ss-delay {
+		margin: 0.75em 0 0;
+		font-weight: 700;
+	}
+</style>
+
+<script>
+	for (const root of document.querySelectorAll<HTMLElement>('[data-nd="slowserver"]')) {
+		const picker = root.querySelector<HTMLSelectElement>('[data-case]')!;
+		const fixed = root.querySelector<HTMLInputElement>('[data-fixed]')!;
+		const status = root.querySelector<HTMLElement>('[data-status]')!;
+		// Safari puts back the list's choice after Back even with autocomplete="off", so draw what the controls show.
+		const show = () => {
+			const panel = `${picker.value}-${fixed.checked ? 'after' : 'before'}`;
+			for (const element of root.querySelectorAll<HTMLElement>('[data-panel]')) {
+				element.hidden = element.dataset.panel !== panel;
+				if (!element.hidden && status.textContent !== element.dataset.summary) status.textContent = element.dataset.summary!;
+			}
+			for (const element of root.querySelectorAll<HTMLElement>('[data-fix]')) element.hidden = element.dataset.fix !== picker.value;
+		};
+		picker.addEventListener('change', () => {
+			fixed.checked = false;
+			show();
+		});
+		fixed.addEventListener('change', show);
+		show();
+	}
+</script>

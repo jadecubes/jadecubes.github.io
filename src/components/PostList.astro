@@ -1,42 +1,40 @@
 ---
-import { getLocale, localizePath } from '../i18n/locales';
-import { getPosts } from '../i18n/posts';
+import { getLocale } from '../i18n/locales';
+import { getListEntries } from '../i18n/posts';
 import { UI } from '../i18n/ui';
 import FormattedDate from './FormattedDate.astro';
 
 interface Props {
-	/** Show only the newest N posts. Omit to show all. */
+	/** Show only the newest N entries. Omit to show all. */
 	limit?: number;
 }
 
 const { limit } = Astro.props;
 const locale = getLocale(Astro.url.pathname);
 const text = UI[locale];
-const posts = (await getPosts(locale)).slice(0, limit).map(({ post, slug }) => ({
-	data: post.data,
-	href: localizePath(`/blog/${slug}/`, locale),
-}));
+const entries = (await getListEntries(locale)).slice(0, limit);
 ---
 
 <ul>
 	{
-		posts.map((post) => (
+		entries.map((entry) => (
 			<li>
 				<p class="date">
-					<FormattedDate date={post.data.pubDate} />
+					<FormattedDate date={entry.pubDate} />{' '}
+					{entry.parts && <span class="note">{text.seriesCount(entry.parts)}</span>}
 				</p>
 				<h2 class="title">
-					<a href={post.href}>{post.data.title}</a>
+					<a href={entry.href}>{entry.title}</a>
 				</h2>
-				<p class="description">{post.data.description}</p>
-				<a class="more" href={post.href} aria-label={text.readArticleLabel(post.data.title)}>
-					{text.readArticle}
+				<p class="description">{entry.description}</p>
+				<a class="more" href={entry.href} aria-label={entry.parts ? text.viewSeriesLabel(entry.title) : text.readArticleLabel(entry.title)}>
+					{entry.parts ? text.viewSeries : text.readArticle}
 				</a>
 			</li>
 		))
 	}
 </ul>
-{posts.length === 0 && <p>{text.noPosts}</p>}
+{entries.length === 0 && <p>{text.noPosts}</p>}
 
 <style>
 	ul {
@@ -55,6 +53,13 @@ const posts = (await getPosts(locale)).slice(0, limit).map(({ post, slug }) => (
 		margin: 0 0 0.25rem;
 		font-size: 0.85em;
 		color: rgb(var(--gray));
+	}
+	.note {
+		margin-left: 0.75em;
+		padding: 0 0.5em;
+		border: 1px solid rgb(var(--gray-light));
+		border-radius: 999px;
+		white-space: nowrap;
 	}
 	.title {
 		margin: 0 0 0.5rem;
