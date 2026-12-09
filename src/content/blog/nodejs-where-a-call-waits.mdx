@@ -60,6 +60,34 @@ The whole series uses these terms.
 
 **Microtask.** A callback that runs as soon as the current callback ends, before the event loop moves on. The callback you pass to a resolved promise's `.then()` is one. `process.nextTick()` callbacks run at the same moment from their own queue, just before the microtasks.
 
+## The Whole Picture in One Clinic
+
+Picture the main thread as a doctor who runs a clinic alone; each patient and each note is one callback to run. Every round goes in the same order (the picture leaves out the pending, idle/prepare and close phases):
+
+1. The patients whose appointment time has come (the timers phase).
+2. The patients already in the waiting room (the poll phase). When the waiting room is empty and the desk has no notes, the doctor rests here until someone walks in or the next appointment is due.
+3. The notes on the desk (the check phase).
+4. Back to step 1.
+
+For asynchronous I/O such as `fs.readFile()`, the doctor never stands around waiting: blood is drawn and sent to the lab, and the next patient comes in. The lab is the thread pool or the operating system. When the results come back, whoever brings them joins the waiting room, and at their turn the doctor picks the case up again; that is a callback run in the poll phase. This post is about which lab each call goes to.
+
+### Which Ones Have a Fixed Stop, and Which One Cuts In
+
+There are several ways to run something later. The easiest thing to mix up is which ones have a fixed stop in the loop and which one cuts in.
+
+| Call | In the clinic | When it runs |
+|---|---|---|
+| <code>set<wbr />Timeout()</code> | An appointment | Fixed stop, timers: once its time has come and the doctor reaches timers |
+| <code>set<wbr />Immediate()</code> | A note on the desk | Fixed stop, check: after the current batch in the waiting room |
+| <code>process.<wbr />nextTick()</code> | A task squeezed in between two patients | No fixed stop: after the current patient, before the next is called in |
+| A promise's `.then()` | Squeezed in right after it | No fixed stop: after nextTick, before the next patient is called in |
+
+- **The one that cuts in is `process.nextTick()`, not `setImmediate()`.** The names are the wrong way round: nextTick runs right now, and setImmediate waits for the current batch.
+- **`setImmediate()` waits its turn most strictly.** A note written while handling notes is left for the next round, so every patient gets a turn each round. nextTick is the opposite: if each task squeezed in raises another, the next patient never gets in.
+- **An appointment time is only the earliest time.** If the doctor is still with another patient, the appointment waits; however long one patient holds the doctor, everyone else waits that long.
+
+The details come later: [part 3](/blog/nodejs-event-loop-phases/) explains why the loop runs in this order, [part 4](/blog/nodejs-callback-order/) measures the order of these calls and puts each one back in the clinic, and [part 5](/blog/nodejs-slow-code-blocks-everything/) shows how everyone else waits when one patient takes too long.
+
 ## Where a Call Goes
 
 When you call `fs.readFile()` or `http.get()`, the call returns straight away and your next line runs. The waiting happens somewhere else, and where depends on what the operating system offers. For a socket, the operating system can tell libuv when data arrives, so no thread has to wait just for it. For a file, libuv has no such notice it can rely on across systems, so a pool thread makes the blocking call and waits instead, and the main thread stays free. (For a small file, `fs.readFile()` actually sends four such jobs to the pool in turn, to open the file, look up its size, read it and close it; the diagram shows them as one.)
