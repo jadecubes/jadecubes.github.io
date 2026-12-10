@@ -5,16 +5,16 @@ pubDate: 2026-12-01
 series:
   id: nodejs
   title: 'Node.js 如何运行你的代码'
-  part: 4
+  part: 5
 level: intermediate
 prerequisites:
-  - '第一篇'
+  - '第二篇'
   - 'promise 和 async/await'
 ---
 
 import EventLoop from '../../../components/node/EventLoop.astro';
 
-用到的名词在第一篇的[前置知识](/zh-cn/blog/nodejs-where-a-call-waits/#前置知识)中说明，事件循环各阶段的顺序在[上一篇](/zh-cn/blog/nodejs-event-loop-phases/)。文中的数字是在我的笔记本电脑上用 macOS 版 Node.js 24.19 测得的；图一步步回放的是测得的执行顺序，并不是在你的浏览器里运行 Node.js。
+用到的名词在[第一篇：前置知识](/zh-cn/blog/nodejs-prerequisites/)中说明，事件循环各阶段的顺序在[上一篇](/zh-cn/blog/nodejs-event-loop-phases/)。文中的数字是在我的笔记本电脑上用 macOS 版 Node.js 24.19 测得的；图一步步回放的是测得的执行顺序，并不是在你的浏览器里运行 Node.js。
 
 ## 四种“稍后再执行”
 
@@ -35,26 +35,41 @@ JavaScript 代码有四种方法要求“稍后再执行”一个回调。区别
 
 以上是 CommonJS 脚本的结果。在 ES 模块（ES module，即 `.mjs` 文件，或包设置了 `"type": "module"`）里，主脚本本身是在 Node.js 清空微任务队列的途中执行的。主脚本一结束，微任务队列会接着清完，Node.js 才回头处理 nextTick 队列，所以在主脚本里，`promise` 会比 `nextTick` 先打印。在 `readFile()` 的回调里，顺序则和上面一样。
 
-## 用一间诊所来记
+## 在你的代码里
 
-沿用[第一篇的诊所](/zh-cn/blog/nodejs-where-a-call-waits/#先用一间诊所看全貌)：一位医生，每一轮依次看预约时间到了的病人（timers 阶段）、候诊室里的病人（poll 阶段）、桌上的便条（check 阶段）。
+四种里面，`await` 和 `setTimeout()` 天天在用，`setImmediate()` 的用法在[第六篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/#在你的代码里)。这里看 `process.nextTick()` 实际用在哪里：写库时，让函数先返回，再补做一件事。
 
-上面的四种方法，在诊所里是这样：
+构造函数发现参数错了，想用 `'error'` 事件通知调用方。可是构造函数还没返回，调用方还没机会挂上监听器。这时直接发出事件，没有人接，Node.js 会把错误抛出，整个程序就结束了。用 `process.nextTick()` 把发出事件推后到构造函数返回之后：
 
-- **`process.nextTick()` 是插在两位病人之间的事，例如“等你把话说完，我马上回复”。** 病人到前台挂号，接着要留电话。如果诊所在挂号的同一瞬间就打电话通知，病人还没留电话，这通通知就丢了。所以诊所等病人把话说完，在下一位病人进来之前才通知。这就是上面的例子：函数先返回，调用方挂上监听器，事件才发出。要小心的是，如果每回复一件事又生出新的一件，下一位病人永远进不了诊室。
-- **promise 的回调紧接在后**，同样在下一位病人进来之前。
-- **`setImmediate()` 是桌上的便条。** 有位病人的案子要填一千张表格。一口气填完，医生得埋头填两小时，候诊室坐满了人，预约的病人也全被耽误。改成每填完十张，就在桌上留一张便条“候诊室这批看完后，继续填这个案子”，先去看其他病人，再回来填下十张。总共花的时间差不多，但没有人等太久。处理便条时新写的便条要留到下一轮，所以其他病人每一轮都轮得到。
-- **`setTimeout()` 是预约。** “三十分钟后回来看报告”适合时间本身有意义的事：超时、隔一段时间重试、定期检查。预约两点不代表两点整看得到：医生还在看别的病人，就得等那位看完，所以延迟只是最短时间。也不要用“一分钟后的预约”来表示“等一下再做”：候诊室明明没人，医生却坐着等那一分钟到。我让一个回调连续把自己推后 1000 次：用 `setImmediate()` 约 14 ms，用 `setTimeout(…, 0)` 约 1.1 秒。
+```js
+const { EventEmitter } = require('node:events');
 
-另外两种情况不在这四种里，但常和它们一起出现：
+class Connection extends EventEmitter {
+  constructor(options) {
+    super();
+    if (!options.host) {
+      const error = new Error('host is required');
+      // 推后到构造函数返回、调用方挂好监听器之后
+      process.nextTick(() => this.emit('error', error));
+    }
+  }
+}
 
-- **等 I/O 是第一篇说的送检验。** 医生把工作送出去就继续看下一位，结果回来时才在 poll 阶段接着处理。等数据库、等 HTTP 响应、读文件都是这样，所以大部分代码用 `await` 就够了，不必自己调用 `process.nextTick()`、`setImmediate()` 或 `setTimeout()`。
-- **很重的计算是手术，要转给另一位医生。** 一台六小时的手术就算切成小段，也还是同一位医生在做：手术做多久，看诊就少多久。把它交给 worker 线程（另一个能运行 JavaScript 的线程，见[第五篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/)），看诊的医生继续看诊，手术结束时会有人到候诊室通知结果。
+const connection = new Connection({});
+connection.on('error', (error) => console.log('caught:', error.message));
+```
+
+运行结果是 `caught: host is required`：`connection.on(...)` 先执行完，事件才发出。我把 `process.nextTick()` 去掉、直接 `this.emit(...)` 再运行一次，程序就以 `Unhandled 'error' event` 结束。
+
+`process.nextTick()` 不属于 JavaScript 语言，浏览器里没有它。标准的写法是 `queueMicrotask()`，浏览器和 Node.js 都能用，它的回调和 promise 的回调排在同一个队列；上面的例子换成 `queueMicrotask()`，结果一样。[Node.js 文档](https://nodejs.org/api/process.html#when-to-use-queuemicrotask-vs-processnexttick)建议一般情况用 `queueMicrotask()`。
+
+两者都要小心同一件事：它们的回调执行完之前，事件循环不会往下走。回调里又一直排入新的回调，定时器和 I/O 就永远轮不到。
 
 ## 要点
 
 - 每个回调结束后，先运行 nextTick 队列，再运行 promise，然后才轮到下一个回调。
 - 不要依赖主脚本里 `setTimeout(…, 0)` 和 `setImmediate()` 的先后。
+- 函数要先返回、再补做一件事时，用 `queueMicrotask()` 或 `process.nextTick()`；要让 I/O 和定时器先执行，用 `setImmediate()`。
 
 ## 自我检查
 

@@ -5,22 +5,22 @@ pubDate: 2026-12-04
 series:
   id: nodejs
   title: 'Node.js 如何运行你的代码'
-  part: 6
+  part: 7
 level: intermediate
 prerequisites:
-  - '第一篇、第二篇和第五篇'
+  - '第二篇、第三篇和第六篇'
 ---
 
 import SlowServer from '../../../components/node/SlowServer.astro';
 
-前五篇讲机制，这篇反过来从症状出发：服务器变慢了，怎么知道是哪一种慢、该怎么改？用到的名词在第一篇的[前置知识](/zh-cn/blog/nodejs-where-a-call-waits/#前置知识)中说明。文中的数字是在我的笔记本电脑（12 核）上用 macOS 版 Node.js 24.19 测得的；图回放的是测量结果，并不是在你的浏览器里运行 Node.js。
+第二到第六篇讲机制，这篇反过来从症状出发：服务器变慢了，怎么知道是哪一种慢、该怎么改？用到的名词在[第一篇：前置知识](/zh-cn/blog/nodejs-prerequisites/)中说明。文中的数字是在我的笔记本电脑（12 核）上用 macOS 版 Node.js 24.19 测得的；图回放的是测量结果，并不是在你的浏览器里运行 Node.js。
 
 ## 先分辨：主线程忙，还是线程池忙？
 
 前几篇看到，工作会卡在两个地方：
 
-- **主线程**：一段 JavaScript 执行太久，其他回调全部要等（[第五篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/)）。
-- **线程池**：四个线程都在忙，新的任务只能排队（[第二篇](/zh-cn/blog/nodejs-thread-pool-queue/)）。
+- **主线程**：一段 JavaScript 执行太久，其他回调全部要等（[第六篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/)）。
+- **线程池**：四个线程都在忙，新的任务只能排队（[第三篇](/zh-cn/blog/nodejs-thread-pool-queue/)）。
 
 两种的修法不同，所以第一步是分辨是哪一种。Node.js 内置的 [`monitorEventLoopDelay()`](https://nodejs.org/api/perf_hooks.html#perf_hooksmonitoreventloopdelayoptions) 可以测量“事件循环延迟”：它设一个每 10 ms 应该执行一次的定时器，记录每次执行实际上和前一次隔了多久。主线程被占住时定时器无法执行，所以被占住越久，测到的数字就越大。下面的代码每秒打印这一秒内的最大值：
 
@@ -118,7 +118,7 @@ function isValidName(name) {
 
 这次代码没有写错，报表就是要算这么久。这里只有半秒；如果要算十秒，其他请求就全部等十秒，健康检查也会超时。
 
-**修正。** 把计算移到 worker 线程（[第五篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/)提过），主线程只等结果：
+**修正。** 把计算移到 worker 线程（[第六篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/)提过），主线程只等结果：
 
 ```js
 // report-worker.js: buildReport() 从 server.js 移到这里
@@ -151,7 +151,7 @@ if (url.pathname === '/report') {
 
 同时发出 8 个 `/login`，50 ms 后发 `/lookup` 和 `/health`。查询主机名花了 255 ms，平时不到 1 ms。但 `/health` 还是 1 ms，事件循环延迟只有 13 ms。
 
-主线程没事，所以不是前两种问题。接着看线程池：这段时间服务器是不是同时做了很多会用到线程池的调用？[第一篇](/zh-cn/blog/nodejs-where-a-call-waits/#一次调用经过哪些层)列出了有哪些。这里正是如此：`crypto.pbkdf2()` 在线程池上算，四个线程先算前四个（167–224 ms 完成），再算后四个（311–390 ms 完成）。`dns.lookup()` 也要用线程池（[第一篇](/zh-cn/blog/nodejs-where-a-call-waits/)），它排在第九个：先空出来的线程会被还在等的四个哈希拿走，要等到其中第一个算完（300 ms 出头）才轮到它。所以 50 ms 时发出的查询花了 255 ms。`http.get()` 连主机名时会先调用 `dns.lookup()`，所以服务器对外的请求只要需要新建连接，都会慢这么多。
+主线程没事，所以不是前两种问题。接着看线程池：这段时间服务器是不是同时做了很多会用到线程池的调用？[第二篇](/zh-cn/blog/nodejs-where-a-call-waits/#一次调用经过哪些层)列出了有哪些。这里正是如此：`crypto.pbkdf2()` 在线程池上算，四个线程先算前四个（167–224 ms 完成），再算后四个（311–390 ms 完成）。`dns.lookup()` 也要用线程池（[第二篇](/zh-cn/blog/nodejs-where-a-call-waits/)），它排在第九个：先空出来的线程会被还在等的四个哈希拿走，要等到其中第一个算完（300 ms 出头）才轮到它。所以 50 ms 时发出的查询花了 255 ms。`http.get()` 连主机名时会先调用 `dns.lookup()`，所以服务器对外的请求只要需要新建连接，都会慢这么多。
 
 **修正。** 启动时加大线程池：
 
@@ -162,15 +162,15 @@ UV_THREADPOOL_SIZE=16 node server.js
 八个哈希同时算（158–233 ms 完成），还有线程空着，查询主机名不到 1 ms 就完成。加大线程池后就不用等，也证实了刚才是在线程池排队。两个限制：
 
 - 要有线程空着才有用。我设成 8 再测一次，八个哈希刚好占满，查询主机名仍然等了 124 ms。
-- 加大线程池只是让任务不用排队，不会让每个哈希算得更快（[第二篇](/zh-cn/blog/nodejs-thread-pool-queue/)）。
+- 加大线程池只是让任务不用排队，不会让每个哈希算得更快（[第三篇](/zh-cn/blog/nodejs-thread-pool-queue/)）。
 
 ## 同一类的其他问题
 
 下面三种都是占住主线程，所以事件循环延迟都会变大，查法和症状一、二相同：
 
 - **解析很大的 JSON。** 我测过：`JSON.parse()` 解析一个 22 MB 的字符串花了 94 ms。上面那份指南把它叫做 JSON DOS。
-- **不断加入 `process.nextTick()` 回调。** 我连续加入三百万个，设定 10 ms 后执行的定时器到 148 ms 才执行；原因在[第三篇](/zh-cn/blog/nodejs-event-loop-phases/#为什么-io-一定轮得到)。
-- **在请求的回调里用同步调用**，例如 `fs.readFileSync()`（[第一篇](/zh-cn/blog/nodejs-where-a-call-waits/)）。
+- **不断加入 `process.nextTick()` 回调。** 我连续加入三百万个，设定 10 ms 后执行的定时器到 148 ms 才执行；原因在[第四篇](/zh-cn/blog/nodejs-event-loop-phases/#为什么-io-一定轮得到)。
+- **在请求的回调里用同步调用**，例如 `fs.readFileSync()`（[第二篇](/zh-cn/blog/nodejs-where-a-call-waits/)）。
 
 ## 要点
 

@@ -1,0 +1,181 @@
+---
+title: '前置知识：读这个系列之前要先懂的事'
+description: '整个系列用到的名词和概念都整理在这里：线程、线程池、libuv、promise、事件循环的阶段、微任务、setImmediate() 的 immediate 是什么意思，以及让出主线程要靠哪两件事。'
+pubDate: 2026-12-09
+series:
+  id: nodejs
+  title: 'Node.js 如何运行你的代码'
+  part: 1
+level: beginner
+prerequisites:
+  - '基本的 JavaScript'
+---
+
+这一篇是整个系列的前置知识。后面每一篇用到的名词和概念都整理在这里：可以先读一遍，也可以读到不懂的地方再回来查。多数细节在后面几篇，文中会指出是哪一篇。示例在 macOS 版 Node.js 24.19 运行过。
+
+## 名词
+
+### 程序和线程
+
+**进程（process）**。一个正在运行的程序。用 `node server.js` 启动服务器，就多了一个 Node.js 进程。
+
+**主程序**。交给 `node` 运行的那个文件里，最外层的代码。
+
+**线程（thread）**。操作系统执行的一串指令。一个线程一次只做一件事；有多个线程的程序，就能同时做多件事。
+
+**主线程（main thread）**。运行你的 JavaScript 的那个线程。你写的代码都在它上面一行一行执行，所以它忙着执行一段代码时，其他 JavaScript 都得等。
+
+**阻塞（blocking）**。函数要等事情做完才返回；这段时间，调用它的那个线程什么都不能做。例如 `fs.readFileSync()`。
+
+**CPU 密集**。工作的时间都花在计算上，不是在等文件或网络。例如算哈希、生成报表、解析很大的 JSON。
+
+**worker 线程**。用 `worker_threads` 模块另外开的一个线程。它能运行 JavaScript，用来做 CPU 密集的工作，和下面的线程池不同（[第七篇](/zh-cn/blog/nodejs-finding-what-is-slow/)）。
+
+### 异步
+
+**I/O**。输入和输出：从进程外面进来、或发到进程外面的数据，例如文件和网络。
+
+**异步（asynchronous）**。函数不等工作做完就返回，结果晚一点才通过回调或 promise 交给你。相反的是同步（synchronous）：做完才返回。
+
+**回调（callback）**。你交给 Node.js 的函数，等某项工作完成后再被调用。
+
+**promise**。代表一项工作的结果的对象，工作可能还没做完。工作完成后，传给 `.then()` 的回调会被调用。
+
+**`async` 和 `await`**。在 `async` 函数里 `await` 一个 promise，函数就停在那一行；promise 完成后，函数从那一行接着执行。函数停着的时候，主线程可以做别的事。
+
+**定时器（timer）**。用 `setTimeout()` 或 `setInterval()` 安排、过一段时间才执行的回调。
+
+**事件和监听器（listener）**。`EventEmitter` 对象用 `.emit()` 发出事件；用 `.on()` 挂上去、等事件发生时被调用的回调，叫做监听器。`'error'` 事件发出时如果没有监听器，Node.js 会抛出错误，程序就结束。
+
+**队列（queue）**。排队等着被处理的工作，先到的先处理。
+
+### Node.js 的底层
+
+**socket**。程序通过网络收发数据的端点，例如一条 HTTP 连接的两端。socket 有数据到达时，操作系统能通知程序。
+
+**libuv**。Node.js 处理所有异步工作所用的 C 库，包括事件循环、线程池，以及和操作系统打交道。参见 [libuv 设计概览](https://docs.libuv.org/en/v1.x/design.html)。
+
+**线程池（thread pool）**。libuv 保留的一小组线程，默认四个，专门做会阻塞线程的工作，比如读文件或计算密码哈希。交给它们做，主线程就不必卡在那里等。线程池不运行你的 JavaScript。工作交不交给它，由你调用的函数决定：`fs.readFile()` 把读文件交给它，`fs.readFileSync()` 则在主线程上读（[第二篇](/zh-cn/blog/nodejs-where-a-call-waits/)、[第三篇](/zh-cn/blog/nodejs-thread-pool-queue/)）。
+
+**哈希（hash）**。把数据算成一串固定长度的值。这个系列常拿 `crypto.pbkdf2()` 当例子：它是刻意设计得很慢的密码哈希函数，在线程池上执行。
+
+## 事件循环
+
+**事件循环（event loop）**是主线程上不断重复的循环：等工作完成的通知，再执行对应的回调。它不是另一个线程。可以先把它想成三行：
+
+```text
+while (true) {
+  执行到期的定时器回调                  // timers 阶段
+  检查有没有 I/O 到达，执行它们的回调   // poll 阶段
+  执行 setImmediate 的回调              // check 阶段
+}
+```
+
+这三行有两件事要记得：
+
+- **每个回调都是你的代码，也都在这条线程上执行。** 主线程一次只做一件事：它在执行某个回调时，`while` 就停在原地，不会往下一行走。
+- **“等待”不是主线程在做。** 文件还在读、网络响应还在路上的时候，是操作系统或线程池在等。结果准备好了，主线程才执行对应的回调（[第二篇](/zh-cn/blog/nodejs-where-a-call-waits/)）。
+
+完整的循环每一轮按顺序走过六个阶段（phase），再从头开始。多出来的三个，写应用程序时很少用到（[第四篇](/zh-cn/blog/nodejs-event-loop-phases/)）：
+
+- **timers**：执行已到期的 `setTimeout()` 和 `setInterval()` 回调。
+- **pending**：执行 libuv 推迟的少数 I/O 回调，例如某些网络错误。
+- **idle/prepare**：libuv 在 poll 之前的内部步骤，你的代码用不到。
+- **poll**：等“I/O 完成了”的通知，再执行对应的回调，例如读完的文件、已到达的响应、新到达的请求。I/O 本身由线程池或操作系统去做。
+- **check**：执行 `setImmediate()` 的回调。
+- **close**：执行关闭时的回调，例如 socket 的 `'close'` 事件。
+
+## 新的请求在 poll 阶段被接起来
+
+HTTP 请求是客户端经由网络发来的一串字节，所以收到请求也是 I/O。一个请求到达服务器的过程是这样：
+
+1. 客户端经由网络发出字节，例如 `GET /health HTTP/1.1`。
+2. 操作系统收下，先放着。你的进程这时还不知道。
+3. 事件循环走到 poll 那一行，Node.js 问操作系统“有新的数据吗”，操作系统回答有。
+4. Node.js 读出字节，解析成 HTTP 请求，再调用你传给 `http.createServer()` 的函数。
+
+第 3 步是 Node.js 得知“有请求到达”的唯一位置。主线程忙着执行某个回调时，`while` 走不到 poll，请求就停在第 2 步等。这就是一段很长的计算会卡住所有其他请求的原因（[第六篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/)）。
+
+## 每个回调结束之后：nextTick 和微任务
+
+有两个队列不在这三行里：`process.nextTick()` 的队列和 promise 的队列。排在 promise 队列里的回调叫做**微任务（microtask）**，例如 promise 完成时，传给 `.then()` 的回调。
+
+Node.js 每执行完一个回调，在执行下一个之前，会先清空 nextTick 队列，再清空微任务队列。主程序执行完的时候也一样（[第五篇](/zh-cn/blog/nodejs-callback-order/)）。
+
+所以排进这两个队列的工作，一定在 `while` 往下走之前执行，也就是比下一次 poll 早。
+
+## 让出主线程要靠两件事
+
+“让出”的意思是：一段很长的计算在中途停下来，让其他请求先被处理，然后再继续。它需要两件事，而且来自不同的地方：
+
+| 需要什么 | 谁提供 |
+|---|---|
+| 1. 当前的代码停下来，主线程才会空出来 | 函数返回，或 `await` |
+| 2. 剩下的工作要等事件循环走过 poll 之后才继续 | `setImmediate()` |
+
+`setImmediate(callback)` 把回调排到 check 阶段，也就是 poll 的下一阶段：等当前的代码结束、这一轮的 poll 处理完，就接着执行。名字里的 immediate（立刻）指的是“poll 之后立刻”，不是“现在立刻”。下面这段代码同时用了 `setTimeout()` 和 `setImmediate()`，并打印出每个 `console.log` 在开始后多久执行：
+
+```js
+const start = performance.now();
+const elapsed = () => (performance.now() - start).toFixed(1) + ' ms';
+
+setTimeout(() => console.log('timeout', elapsed()), 100);
+setImmediate(() => console.log('immediate', elapsed()));
+console.log('当前的代码', elapsed());
+```
+
+```text
+当前的代码 0.1 ms
+immediate 1.8 ms
+timeout 101.0 ms
+```
+
+`setImmediate()` 写在 `console.log` 的前一行，它的回调却比 `console.log` 晚执行；但它不像 `setTimeout(callback, 100)` 要等一段时间，几毫秒内就执行了。
+
+**`setImmediate(callback)` 自己不会让代码停下来。** 它只是把回调记到 check 阶段的清单，然后立刻返回，后面的代码照常执行。所以用它让出时，两件事都要自己做：把剩下的工作放进回调，然后让当前的函数返回。
+
+```js
+function processFrom(orders, start) {
+  const end = Math.min(start + 1000, orders.length);
+  for (let i = start; i < end; i++) {
+    // ……处理 orders[i]……
+  }
+  if (end < orders.length) setImmediate(() => processFrom(orders, end)); // 剩下的排到 poll 之后
+} // 函数返回，主线程空出来
+
+processFrom(orders, 0);
+```
+
+`processFrom` 每次处理 1000 条。从第二次起，它都在 check 阶段里执行，这一轮的 poll 已经过了，所以这时排进去的下一次调用要等下一轮的 check 阶段才执行，中间一定会经过一次 poll，其他请求就在这时被接起来。
+
+**`node:timers/promises` 模块里有另一个 `setImmediate()`，它返回 promise，可以 `await`。** 两个版本用的是同一个机制，但这个版本一行就完成两件事：`await` 让函数停在这一行，promise 在 check 阶段完成后，函数才从这里继续。
+
+```js
+const timers = require('node:timers/promises');
+
+async function processAll(orders) {
+  for (let i = 0; i < orders.length; i++) {
+    // ……处理 orders[i]……
+    if (i % 1000 === 999) await timers.setImmediate(); // 每 1000 条让出一次
+  }
+}
+```
+
+反过来，`await Promise.resolve()`，或 `await` 一个用 `process.nextTick()` 完成的 promise，都只做到第一件事：函数停了，但剩下的工作排在 poll 之前，其他请求还没轮到，它就又继续了。这样什么都没让出（[第八篇](/zh-cn/blog/nodejs-design-practice/)有实测）。`process.nextTick()` 的名字也容易误会：听起来像“下一轮”，其实在 poll 之前就执行。
+
+## 三个“晚一点再执行”的 API
+
+- `process.nextTick(fn)`：当前的代码一结束就执行，在 poll 之前。用在等函数返回后马上做一件事，例如让调用方先挂好事件监听器。
+- `setImmediate(fn)`：在 check 阶段执行，在 poll 之后。用在把长工作切成小段，让其他请求排进中间。
+- `setTimeout(fn, ms)`：至少 `ms` 毫秒之后，在 timers 阶段执行。用在真的要等一段时间，例如重试之前等 200 ms。
+
+`setTimeout(fn, 0)` 不适合用来让出：Node.js 会把 0 ms 当成 1 ms，每次都至少白等 1 ms。`process.nextTick()` 是 Node.js 自己的 API，不属于 JavaScript 语言；标准的 `queueMicrotask()` 多半能做到同样的事（[第五篇](/zh-cn/blog/nodejs-callback-order/#在你的代码里)）。
+
+## 重点
+
+- 主线程不断重复三行：timers、poll、check。你的每个回调都在这条线程上执行。
+- 新的请求只在 poll 阶段被接起来。主线程忙的时候，请求在操作系统里等。
+- nextTick 队列和 promise 队列不在这三行里：每个回调结束后就清空，比下一次 poll 早。
+- 让出要靠两件事：当前的代码停下来（函数返回或 `await`），剩下的工作排到 poll 之后（`setImmediate()`）。immediate 的“立刻”是“poll 之后立刻”，不是现在。
+
+接着到[第二篇](/zh-cn/blog/nodejs-where-a-call-waits/)，看一次调用在哪里等待。

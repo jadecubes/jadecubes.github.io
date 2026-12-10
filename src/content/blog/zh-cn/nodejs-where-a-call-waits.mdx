@@ -5,7 +5,7 @@ pubDate: 2026-12-01
 series:
   id: nodejs
   title: 'Node.js 如何运行你的代码'
-  part: 1
+  part: 2
   summary: 'Node.js 怎么用一个 JavaScript 线程同时处理很多请求：调用在哪里等待、线程池、事件循环、回调的执行顺序，以及服务器变慢时怎么找出原因。'
 level: beginner
 prerequisites:
@@ -18,75 +18,31 @@ import CallPath from '../../../components/node/CallPath.astro';
 
 Node.js 只用一个线程执行你的 JavaScript，一个 Node.js 服务器进程却能同时处理许多请求。它做得到，是因为它的 I/O 函数不等结果就返回。慢的部分交给 libuv，也就是 Node.js 底层的 C 库；libuv 再把工作转给一个小型的线程池，或交给操作系统。工作完成后，事件循环再执行你的回调。
 
-这个系列用六篇文章讲解这套机制，每篇一张可以操作的图。本篇看一次调用经过哪些层、在哪里等待。图里的每个数字，都是我在自己的笔记本电脑上用 macOS 版 Node.js 24.19 实际运行测得的。这些图回放的是稍作取整的测量结果，并不是在你的浏览器里运行 Node.js。你测到的数字会不一样，但规律应该相同。
+[第一篇](/zh-cn/blog/nodejs-prerequisites/)是整个系列的前置知识，这一篇用到的名词都在那里说明。从这一篇到第七篇，用六篇文章讲解这套机制，每篇一张可以操作的图；第八篇是一个设计练习，让你用这些 API 自己设计一个服务。本篇看一次调用经过哪些层、在哪里等待。图里的每个数字，都是我在自己的笔记本电脑上用 macOS 版 Node.js 24.19 实际运行测得的。这些图回放的是稍作取整的测量结果，并不是在你的浏览器里运行 Node.js。你测到的数字会不一样，但规律应该相同。
 
 **读完这个系列，你能回答：**
 
-1. 调用 `fs.readFile()` 或 `http.get()` 后，是谁在等？为什么线程池一忙，连查询主机名都变慢？（本篇）
-2. 线程池的线程都在忙时，新的任务怎么办？加大线程池能改善什么、不能改善什么？（[第二篇](/zh-cn/blog/nodejs-thread-pool-queue/)）
-3. 事件循环是另一个线程吗？一个主线程怎么同时等很多事？（[第三篇](/zh-cn/blog/nodejs-event-loop-phases/)）
-4. `process.nextTick()`、promise、`setImmediate()`、`setTimeout(…, 0)` 谁先执行？（[第四篇](/zh-cn/blog/nodejs-callback-order/)）
-5. 一段慢的 JavaScript 为什么会让定时器和其他请求都等？（[第五篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/)）
-6. 服务器变慢时，怎么分辨是主线程忙还是线程池忙？该怎么改？（[第六篇](/zh-cn/blog/nodejs-finding-what-is-slow/)）
+1. `setImmediate()` 的 immediate 是什么意思？让出主线程要靠什么？（[第一篇](/zh-cn/blog/nodejs-prerequisites/)）
+2. 调用 `fs.readFile()` 或 `http.get()` 后，是谁在等？为什么线程池一忙，连查询主机名都变慢？（本篇）
+3. 线程池的线程都在忙时，新的任务怎么办？加大线程池能改善什么、不能改善什么？（[第三篇](/zh-cn/blog/nodejs-thread-pool-queue/)）
+4. 事件循环是另一个线程吗？一个主线程怎么同时等很多事？（[第四篇](/zh-cn/blog/nodejs-event-loop-phases/)）
+5. `process.nextTick()`、promise、`setImmediate()`、`setTimeout(…, 0)` 谁先执行？（[第五篇](/zh-cn/blog/nodejs-callback-order/)）
+6. 一段慢的 JavaScript 为什么会让定时器和其他请求都等？（[第六篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/)）
+7. 服务器变慢时，怎么分辨是主线程忙还是线程池忙？该怎么改？（[第七篇](/zh-cn/blog/nodejs-finding-what-is-slow/)）
+8. 拿到一份需求，每一步该用哪个 API？（[第八篇](/zh-cn/blog/nodejs-design-practice/)）
 
-每篇标题下方标了难度。只想读入门的话，看第一、二、五篇就够；第四篇不必先读第三篇。
+每篇标题下方标了难度。只想读入门的话，看第一、二、三、六篇就够；第五篇不必先读第四篇。
 
-## 前置知识
+## 写代码时该用哪个 API
 
-整个系列都会用到这些名词。
+只有一个主线程执行你的 JavaScript，所以写 Node.js 代码只有一条原则：**别让一个回调占住主线程太久**。下表列出常见的工作该用哪个 API，以及哪一篇讲解它。[第八篇](/zh-cn/blog/nodejs-design-practice/)再让你用它们自己设计一个服务。
 
-**回调（callback）**。你交给 Node.js 的函数，等某项工作完成后再被调用。
-
-**线程（thread）**。操作系统执行的一串指令。一个线程一次只做一件事；有多个线程的程序，就能同时做多件事。
-
-**主线程（main thread）**。运行你的 JavaScript 的那个线程。你写的代码都在它上面一行一行执行，所以它忙着执行一段代码时，其他 JavaScript 都得等。
-
-**阻塞（blocking）**。函数要等事情做完才返回；这段时间，调用它的那个线程什么都不能做。例如 `fs.readFileSync()`。
-
-**socket**。程序通过网络收发数据的端点，例如一条 HTTP 连接的两端。socket 有数据到达时，操作系统能通知程序。
-
-**libuv**。Node.js 处理所有异步工作所用的 C 库，包括事件循环、线程池，以及和操作系统打交道。参见 [libuv 设计概览](https://docs.libuv.org/en/v1.x/design.html)。
-
-**线程池（thread pool）**。libuv 保留的一小组线程，默认四个，专门做会阻塞线程的工作，比如读文件或计算密码哈希。交给它们做，主线程就不必卡在那里等。线程池不运行你的 JavaScript。工作交不交给它，由你调用的函数决定：`fs.readFile()` 把读文件交给它，`fs.readFileSync()` 则在主线程上读。
-
-**事件循环（event loop）**。在 Node.js 主线程上运转的循环：等工作完成的通知，再执行对应的回调。每一轮都按顺序走过同样的阶段（phase），再从头开始：
-
-- **timers**：执行已到期的 `setTimeout()` 和 `setInterval()` 回调。
-- **pending**：执行 libuv 推迟的少数 I/O 回调，例如某些网络错误。
-- **idle/prepare**：libuv 在 poll 之前的内部步骤，你的代码用不到。
-- **poll**：等“I/O 完成了”的通知，再执行对应的回调，例如读完的文件、已到达的响应。I/O 本身由线程池或操作系统去做。
-- **check**：执行 `setImmediate()` 的回调。
-- **close**：执行关闭时的回调，例如 socket 的 `'close'` 事件。
-
-**微任务（microtask）**。当前回调一结束、事件循环继续往下走之前就会执行的回调。例如 promise 已经 resolve 时，传给 `.then()` 的回调。`process.nextTick()` 的回调也在这个时候执行，但有自己的队列，排在微任务之前。
-
-## 先用一间诊所看全貌
-
-把主线程想成一位独自看诊的医生，每位病人、每张便条都是一个要执行的回调。每一轮都按同样的顺序（pending、idle/prepare、close 三个阶段在比喻里省略）：
-
-1. 先看预约时间到了的病人（timers 阶段）。
-2. 再看候诊室里已经在等的病人（poll 阶段）。候诊室没人、桌上也没有便条时，医生就在这里休息，直到有人进来，或下一个预约的时间到。
-3. 然后处理桌上的便条（check 阶段）。
-4. 回到第 1 步。
-
-异步的 I/O（例如 `fs.readFile()`），医生不会自己站着等：抽了血就送去检验室，接着看下一位。检验室就是线程池或操作系统。报告送回来时，送报告的人进候诊室排队，轮到时医生再接着处理，这就是 poll 阶段执行的回调。本篇看的，就是一次调用被送到哪一间检验室。
-
-### 谁有固定的一站，谁会插队
-
-“稍后再执行”有好几种写法，最容易搞混的是：谁在循环里有固定的一站，谁会插队。
-
-| 写法 | 在诊所里 | 什么时候执行 |
+| 你要做的事 | 用这个 | 哪一篇 |
 |---|---|---|
-| <code>set<wbr />Timeout()</code> | 预约 | 固定在 timers：时间到了，医生走到 timers 时 |
-| <code>set<wbr />Immediate()</code> | 桌上的便条 | 固定在 check：这一批候诊的病人看完之后 |
-| <code>process.<wbr />nextTick()</code> | 插在两位病人之间的事 | 没有固定的一站：看完当前这位、叫下一位之前 |
-| promise 的 `.then()` | 紧接着插进来的事 | 没有固定的一站：nextTick 之后、叫下一位之前 |
-
-- **插队的是 `process.nextTick()`，不是 `setImmediate()`。** 名字正好取反了：nextTick 是现在马上做，setImmediate 反而要等这一批看完。
-- **`setImmediate()` 最守规矩。** 处理便条时新写的便条留到下一轮，所以其他病人每一轮都轮得到。nextTick 相反：每做完一件插进来的事又冒出一件，下一位病人就永远进不来。
-- **预约时间只是最早的时间。** 医生还在看别的病人，预约的人就得等；医生被一位病人占住多久，其他人就等多久。
-
-细节在后面几篇：[第三篇](/zh-cn/blog/nodejs-event-loop-phases/)说明循环为什么是这个顺序，[第四篇](/zh-cn/blog/nodejs-callback-order/)实测这几种写法的先后，并把每一种放回诊所里，[第五篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/)看一位病人看太久时，其他人怎么等。
+| 读文件、调用 API、查数据库 | 返回 promise 的 API 加上 `await` | 本篇 |
+| 函数返回之后、做任何别的事之前补做一件事 | `queueMicrotask()` 或 `process.nextTick()` | [第五篇](/zh-cn/blog/nodejs-callback-order/#在你的代码里) |
+| 长时间的工作，中途让其他请求先执行 | 每做一段就 `await` 一次 `setImmediate()` | [第六篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/#在你的代码里) |
+| 很重的计算，例如生成报表 | `worker_threads` | [第七篇](/zh-cn/blog/nodejs-finding-what-is-slow/) |
 
 ## 一次调用经过哪些层
 
@@ -125,7 +81,7 @@ Node.js 只用一个线程执行你的 JavaScript，一个 Node.js 服务器进�
 - `dns.lookup()`
 - `zlib` 的异步函数
 
-如果服务器同时大量做这些事，可以调大 `UV_THREADPOOL_SIZE`，效果见[第二篇](/zh-cn/blog/nodejs-thread-pool-queue/)。
+如果服务器同时大量做这些事，可以调大 `UV_THREADPOOL_SIZE`，效果见[第三篇](/zh-cn/blog/nodejs-thread-pool-queue/)。
 
 ## 要点
 

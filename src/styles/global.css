@@ -7,6 +7,8 @@
 /* Dark is the default theme. `data-theme="light"` on <html> switches to light. */
 :root {
 	color-scheme: dark;
+	/* Wider screens get a wider column and larger text, so a line stays at most about 50 Chinese characters. */
+	--content-width: clamp(720px, 40vw + 208px, 1240px);
 	--bg: #0f1115;
 	--surface: #171a21;
 	--accent: #8ab4ff;
@@ -48,11 +50,11 @@ body {
 	word-wrap: break-word;
 	overflow-wrap: break-word;
 	color: rgb(var(--gray-dark));
-	font-size: 18px;
+	font-size: clamp(18px, 6px + 0.7vw, 24px);
 	line-height: 1.7;
 }
 main {
-	width: 720px;
+	width: var(--content-width);
 	max-width: calc(100% - 2em);
 	margin: auto;
 	padding: 3em 1em;

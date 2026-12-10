@@ -5,15 +5,15 @@ pubDate: 2026-12-01
 series:
   id: nodejs
   title: 'Node.js 如何執行你的程式'
-  part: 3
+  part: 4
 level: advanced
 prerequisites:
-  - '第一篇和第二篇'
+  - '第二篇和第三篇'
 ---
 
 import LoopTurn from '../../../components/node/LoopTurn.astro';
 
-第一篇的[先備知識](/zh-tw/blog/nodejs-where-a-call-waits/#先備知識)列過事件迴圈的各個階段。這篇先用例子把它們重走一遍，然後看為什麼是這個順序。
+[第一篇：先備知識](/zh-tw/blog/nodejs-prerequisites/)列過事件迴圈的各個階段。這篇先用例子把它們重走一遍，然後看為什麼是這個順序。
 
 ## 一條執行緒，怎麼等很多事？
 
@@ -51,7 +51,7 @@ import LoopTurn from '../../../components/node/LoopTurn.astro';
 
 每個階段只執行開始時已經排好的工作。libuv 文件舉了計時器的例子：事件迴圈每一輪只更新一次「現在幾點」，處理計時器途中才到期的，要等下一輪。Node.js 的 `setImmediate()` 也一樣：在它的 callback 裡再呼叫 `setImmediate()`，新的 callback 要等下一輪才執行。
 
-這代表：只要每個 callback 都會結束，每個階段的工作就是有限的，所以每一輪一定走得到 poll，已完成的 I/O 最晚在下一次 poll 被處理。不過「走得到」不等於「走得快」：一個慢的 callback 會讓其他事一起等，[第五篇](/zh-tw/blog/nodejs-slow-code-blocks-everything/)會看到。
+這代表：只要每個 callback 都會結束，每個階段的工作就是有限的，所以每一輪一定走得到 poll，已完成的 I/O 最晚在下一次 poll 被處理。不過「走得到」不等於「走得快」：一個慢的 callback 會讓其他事一起等，[第六篇](/zh-tw/blog/nodejs-slow-code-blocks-everything/)會看到。
 
 例外是 `process.nextTick()` 和 promise 的 callback。它們不屬於任何階段：每個 callback 結束後，Node.js 都會把它們的佇列清空，連清空途中新加入的也一起執行。所以不斷加入 nextTick callback，事件迴圈就永遠走不到 poll，I/O 只能一直等。下一篇一步步執行一段程式，看這幾種方法誰先誰後。
 

@@ -5,15 +5,15 @@ pubDate: 2026-12-01
 series:
   id: nodejs
   title: 'Node.js 如何运行你的代码'
-  part: 5
+  part: 6
 level: beginner
 prerequisites:
-  - '第一篇'
+  - '第二篇'
 ---
 
 import Blocking from '../../../components/node/Blocking.astro';
 
-用到的名词在第一篇的[前置知识](/zh-cn/blog/nodejs-where-a-call-waits/#前置知识)中说明。图里的数字是在我的笔记本电脑上用 macOS 版 Node.js 24.19 测得的，图回放的是测量结果，并不是在你的浏览器里运行 Node.js。
+用到的名词在[第一篇：前置知识](/zh-cn/blog/nodejs-prerequisites/)中说明。图里的数字是在我的笔记本电脑上用 macOS 版 Node.js 24.19 测得的，图回放的是测量结果，并不是在你的浏览器里运行 Node.js。
 
 ## 主线程忙的时候
 
@@ -34,7 +34,36 @@ setTimeout(() => clearInterval(timer), 1300);
 
 <Blocking locale="zh-cn" />
 
-服务器也一样：只要一个请求的回调花 600 ms 计算，其他所有请求就可能都要等上 600 ms。常见的解法是用 `worker_threads` 把 CPU 密集的工作移到 worker 线程（另开一个能运行 JavaScript 的线程，和第一篇的线程池不同），或者把它切成小块，让事件循环能在小块之间运转。Node.js 的指南 [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) 对两种做法都有说明。
+服务器也一样：只要一个请求的回调花 600 ms 计算，其他所有请求就可能都要等上 600 ms。常见的解法是用 `worker_threads` 把 CPU 密集的工作移到 worker 线程（另开一个能运行 JavaScript 的线程，和第二篇的线程池不同），或者把它切成小块，让事件循环能在小块之间运转。Node.js 的指南 [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) 对两种做法都有说明。
+
+## 在你的代码里
+
+把长时间的工作切成小段，每做完一段就让出主线程。`timers/promises` 的 `setImmediate()` 返回一个 promise，`await` 它，事件循环就会先转一圈，执行到期的定时器和其他回调，再回来接着做下一段。把上面那 600 ms 的工作切成 60 段、每段 10 ms：
+
+```js
+const timers = require('node:timers/promises');
+
+const start = Date.now();
+const timer = setInterval(() => console.log(`tick at ${Date.now() - start} ms`), 100);
+
+async function work() {
+  for (let chunk = 0; chunk < 60; chunk++) {
+    const chunkStart = Date.now();
+    while (Date.now() - chunkStart < 10) {} // 每一小段让主线程忙 10 ms
+    await timers.setImmediate(); // 让出主线程：到期的定时器和其他回调先执行
+  }
+  console.log(`work done at ${Date.now() - start} ms`);
+}
+
+setTimeout(work, 250);
+setTimeout(() => clearInterval(timer), 1300);
+```
+
+我运行的结果：工作进行的期间，`tick` 照样每 100 ms 打印一次，每次最多晚约 10 ms，也就是一小段的长度；工作在约 850 ms 时做完，总共还是花了约 600 ms。
+
+真实的代码里，一小段通常是“处理一批数据”，例如每处理 1000 条就 `await timers.setImmediate()` 一次。一段多长，其他请求最多就多等那么久。
+
+分段只是让其他工作能插进来，计算本身仍然占用主线程：工作进行的那 600 ms，主线程大部分时间都在算，服务器能处理的请求还是变少。计算很重、又常常发生时，改用 worker 线程，[第七篇](/zh-cn/blog/nodejs-finding-what-is-slow/)有完整的例子。
 
 ## 要点
 

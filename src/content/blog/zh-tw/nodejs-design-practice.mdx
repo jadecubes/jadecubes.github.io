@@ -1,0 +1,243 @@
+---
+title: '設計練習：用 Node.js 的 API 寫一個匯出服務'
+description: '給你一份需求：讀訂單檔、問另一個服務匯率、逐筆計算，同時不能卡住其他請求。先自己決定每一步用哪個 API，包括最容易搞混的 setImmediate() 和 process.nextTick()，再對照可以執行的參考設計和實測結果。'
+pubDate: 2026-12-09
+series:
+  id: nodejs
+  title: 'Node.js 如何執行你的程式'
+  part: 8
+level: intermediate
+prerequisites:
+  - '第一篇'
+---
+
+前面幾篇說明 Node.js 怎麼執行你的程式。這一篇反過來：給你一份需求，由你決定每一步用哪個 API。先自己設計，再展開答案對照。文中的數字是在我的筆電上用 macOS 版 Node.js 24.19 測得的。
+
+## 先備知識
+
+做這個練習之前，要先懂四件事。它們都整理在[第一篇：先備知識](/zh-tw/blog/nodejs-prerequisites/)：
+
+- 主執行緒不斷重複的三行：timers、poll、check。
+- 新的請求只在 poll 階段被接起來。
+- `setImmediate()` 的 immediate 是什麼意思。
+- 讓出主執行緒要靠哪兩件事。
+
+## 需求
+
+寫一個 HTTP 伺服器，有兩個網址：
+
+- `/export`：匯出訂單。
+  1. 訂單在 `orders.json` 裡，共十萬筆，每筆有 `id`、`customer`、`amount`。
+  2. 金額要乘上匯率。匯率要向另一個服務查詢（`http://127.0.0.1:8001/rate`，回傳 `{"rate": 31.5}`）。最多等 2 秒；失敗的話等 200 ms 再試一次，只重試一次。
+  3. 還是拿不到匯率，就回應狀態碼 502 和原因。
+  4. 每一筆要附上訂單內容的 SHA-256 指紋（fingerprint），再把全部結果以 JSON 回應。
+  5. 計算要包成一個函式 `startExport(orders, rate)`。它立刻回傳一個 `EventEmitter`，做完時發出 `'done'` 事件；一筆訂單都沒有時發出 `'error'` 事件，伺服器回應狀態碼 500。
+- `/health`：回應 `ok`。**匯出進行中，它也要在 50 ms 內回應。**
+
+## 先自己設計
+
+動手之前，先回答下面的問題。每一題的答案都摺疊起來了。第 4、5 題用到最容易搞混的兩個 API：`setImmediate()` 和 `process.nextTick()`。
+
+1. 讀 `orders.json` 該用 `fs.readFileSync()` 還是 `fs/promises` 的 `readFile()`？等待發生在哪裡？
+
+   <details>
+   <summary>答案</summary>
+
+   用 `readFile()`。讀檔交給執行緒池的一條執行緒，主執行緒可以繼續回應 `/health`（[第二篇](/zh-tw/blog/nodejs-where-a-call-waits/)）。`readFileSync()` 會讓主執行緒在讀完之前什麼都不能做。
+
+   </details>
+
+2. 讀檔和查匯率，要一個做完再做下一個，還是同時進行？
+
+   <details>
+   <summary>答案</summary>
+
+   同時進行。兩件事互不相干，而且都不在主執行緒上等：讀檔在執行緒池，查匯率由作業系統等。用 `Promise.all()` 同時發出，總共只要等比較慢的那一個。
+
+   </details>
+
+3. 「最多等 2 秒」和「等 200 ms 再試一次」各用什麼？
+
+   <details>
+   <summary>答案</summary>
+
+   逾時用 `fetch()` 的 `signal: AbortSignal.timeout(2000)`：時間到了，請求真的會被取消，並拋出 `TimeoutError`。等 200 ms 用 `timers/promises` 的 `setTimeout()`，它回傳 promise，可以直接 `await`。兩者都由事件迴圈的 timers 階段負責（[第四篇](/zh-tw/blog/nodejs-event-loop-phases/)），等待期間主執行緒是空的。
+
+   </details>
+
+4. `/export` 的處理函式要替十萬筆訂單逐筆算 SHA-256。我量過，這個計算大約要 55–75 ms。如果用一個 `for` 迴圈一口氣算完，這段時間主執行緒都在迴圈裡。
+
+   `/export` 和 `/health` 是不同用戶端送來的請求，但伺服器只有一條主執行緒，兩者的處理函式都要靠它執行。所以匯出進行中送到的 `/health`，要等迴圈結束才有人處理：
+
+   ```text
+    0 ms  用戶端 A 的 /export 開始跑 for 迴圈
+    5 ms  用戶端 B 的 /health 送到，作業系統先收著（主執行緒還在迴圈裡）
+   65 ms  for 迴圈結束，主執行緒才有空處理 /health
+          B 至少等了 60 ms，超過 50 ms 的需求
+   ```
+
+   解法是把計算切開：每算 1000 筆（不到 1 ms）就「讓出」一次主執行緒。意思是暫停計算，讓主執行緒先處理正在等的請求，再回來算下一個 1000 筆。這樣 `/health` 不用等十萬筆算完，只要等手上這 1000 筆。
+
+   下面三種寫法看起來都能暫停，哪一種才真的讓 `/health` 插得進來？
+
+   - `await new Promise((resolve) => process.nextTick(resolve))`
+   - `await Promise.resolve()`
+   - `await timers.setImmediate()`（`timers` 是 `node:timers/promises`）
+
+   <details>
+   <summary>答案</summary>
+
+   只有 `await timers.setImmediate()` 有用。**讓出主執行緒要靠 `await` 和 `setImmediate()` 一起**（[第一篇](/zh-tw/blog/nodejs-prerequisites/#讓出主執行緒要靠兩件事)）：
+
+   ```js
+   const timers = require('node:timers/promises');
+
+   for (let i = 0; i < orders.length; i++) {
+     // ……算 orders[i] 的 SHA-256……
+     if (i % 1000 === 999) await timers.setImmediate(); // 每 1000 筆讓出一次
+   }
+   ```
+
+   `await` 讓函式停在這一行，把主執行緒交還給事件迴圈；事件迴圈走到 check 階段時，函式才從這裡繼續。`timers.setImmediate()` 和全域的 `setImmediate(callback)` 是同一個機制，只是它回傳 promise，可以直接 `await`。
+
+   另外兩種為什麼不行？把事件迴圈想成主執行緒上不斷重複的三行：
+
+   ```text
+   while (true) {
+     執行到期的計時器 callback                  // timers 階段
+     檢查有沒有 I/O 送到，執行它們的 callback   // poll 階段
+     執行 setImmediate 的 callback              // check 階段
+   }
+   ```
+
+   新的請求只在第二行（poll 階段）被接起來，所以要看 `await` 把「繼續算」排在哪裡：
+
+   - `setImmediate()` 排在第三行。算完 1000 筆再暫停，就要等 `while` 繞一圈、經過第二行才輪到，`/health` 就在那時被回應。
+   - `process.nextTick()` 和 promise 不在這三行裡。每個 callback 結束後、`while` 往下一行走之前，Node.js 會先把它們清空（[第五篇](/zh-tw/blog/nodejs-callback-order/)），所以 `while` 到不了第二行，`/health` 還是要等十萬筆算完。
+
+   名稱正好相反：nextTick 是「現在馬上」，setImmediate 才是「下一輪」。下面的實測有三種寫法的數字。
+
+   </details>
+
+5. `startExport()` 回傳 `EventEmitter` 之後，呼叫者才能用 `.on()` 掛上監聽器。如果 `startExport()` 在返回之前就發出 `'error'`，會怎樣？該用什麼把工作延後到返回之後：`process.nextTick()` 還是 `setImmediate()`？
+
+   <details>
+   <summary>答案</summary>
+
+   返回之前發出的事件沒有人接。沒有監聽器的 `'error'` 事件會讓 Node.js 直接拋出錯誤，整個伺服器就結束了。
+
+   用 `process.nextTick()`。這裡只需要等「目前這段程式執行完」，也就是函式返回、呼叫者掛好監聽器；nextTick 的 callback 正好排在這個時候，而且保證排在任何 I/O 之前。`setImmediate()` 也能讓程式正確，但它要等事件迴圈走到 check 階段，沒有必要晚這麼多。標準的 `queueMicrotask()` 效果和 nextTick 一樣，Node.js 文件建議一般情況用它。
+
+   和第 4 題對照：要**先返回、再馬上做**，用 nextTick；要**讓其他請求先執行**，用 setImmediate。
+
+   </details>
+
+6. 這份設計裡，還有哪些步驟會占住主執行緒，而且切不開？
+
+   <details>
+   <summary>答案</summary>
+
+   `JSON.parse()` 和 `JSON.stringify()`。兩者都是同步的，在主執行緒上一口氣做完。資料小的時候沒關係；資料大到讓它們占住主執行緒太久，就要改成把整個匯出交給 worker 執行緒（[第七篇](/zh-tw/blog/nodejs-finding-what-is-slow/)）。
+
+   </details>
+
+## 參考設計
+
+```js
+const http = require('node:http');
+const { createHash } = require('node:crypto');
+const { EventEmitter } = require('node:events');
+const { readFile } = require('node:fs/promises');
+const timers = require('node:timers/promises');
+
+const RATE_URL = 'http://127.0.0.1:8001/rate'; // 匯率服務
+
+async function fetchRate() {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      // 需求 2：最多等 2 秒
+      const response = await fetch(RATE_URL, { signal: AbortSignal.timeout(2000) });
+      if (!response.ok) throw new Error(`rate service answered ${response.status}`);
+      return (await response.json()).rate;
+    } catch (error) {
+      if (attempt === 2) throw error;
+      await timers.setTimeout(200); // 需求 2：等 200 ms 再試一次
+    }
+  }
+}
+
+function startExport(orders, rate) {
+  const job = new EventEmitter();
+  // 需求 5：等這個函式返回、呼叫者掛好監聽器之後才開始
+  process.nextTick(() => run(job, orders, rate));
+  return job;
+}
+
+async function run(job, orders, rate) {
+  if (orders.length === 0) return job.emit('error', new Error('there are no orders'));
+  const rows = [];
+  for (let i = 0; i < orders.length; i++) {
+    const order = orders[i];
+    const fingerprint = createHash('sha256').update(JSON.stringify(order)).digest('hex');
+    rows.push({ id: order.id, total: order.amount * rate, fingerprint });
+    // 需求 4：每 1000 筆讓出主執行緒一次，讓事件迴圈先處理其他請求
+    if (i % 1000 === 999) await timers.setImmediate();
+  }
+  job.emit('done', rows);
+}
+
+http.createServer(async (request, response) => {
+  if (request.url === '/health') return response.end('ok');
+  try {
+    // 需求 1、2：讀檔和查匯率同時進行
+    const [file, rate] = await Promise.all([readFile('orders.json', 'utf8'), fetchRate()]);
+    const job = startExport(JSON.parse(file), rate);
+    job.on('done', (rows) => response.end(JSON.stringify(rows)));
+    job.on('error', (error) => {
+      response.statusCode = 500;
+      response.end(error.message);
+    });
+  } catch (error) {
+    response.statusCode = 502; // 需求 3
+    response.end(error.message);
+  }
+}).listen(8000);
+```
+
+## 實測
+
+我另外寫了一個假的匯率服務，再一邊匯出、一邊不斷詢問 `/health`，記下 `/health` 最慢的一次。
+
+**第 4 題：三種「讓出」的寫法。** 只改迴圈裡那一行，各執行三次以上：
+
+| 每 1000 筆 `await` 的是 | `/health` 最慢的一次 |
+|---|---|
+| `setImmediate()` | 14–32 ms（12 次） |
+| `process.nextTick()` | 109–123 ms |
+| `Promise.resolve()` | 95–116 ms |
+| 沒有這一行 | 84–118 ms |
+
+用 nextTick 或 promise，和完全不讓出沒有差別，都超過 50 ms 的要求。伺服器剛啟動後的第一次匯出會慢一些：`setImmediate()` 的寫法我看過 36 ms 和 51 ms 各一次，所以 50 ms 的要求並沒有太多餘裕。四種寫法的 `/export` 都在 102–216 ms 之間。
+
+**第 5 題：沒有訂單時。** 把 `orders.json` 換成 `[]`：`/export` 回應狀態碼 500，伺服器繼續執行。把 `process.nextTick(() => run(...))` 改成直接呼叫 `run(...)` 再試一次：伺服器以 `Unhandled 'error' event` 結束，請求沒有得到回應。
+
+**匯率服務出問題時：**
+
+| 情況 | `/export` | `/health` 最慢的一次 |
+|---|---|---|
+| 第一次回 500，第二次正常 | 333–371 ms，狀態碼 200 | 19–26 ms |
+| 5 秒才回應 | 約 4.2 秒，狀態碼 502 | 5–16 ms |
+
+重試多花的時間就是等待的 200 ms 左右。匯率服務太慢時，兩次各等滿 2 秒，中間等 200 ms，約 4.2 秒後回應 502；這段期間主執行緒是空的，`/health` 不受影響。
+
+**切不開的兩步還在。** 我另外量了它們：解析這個 4.4 MB 的檔案約 14–19 ms，把 10.9 MB 的結果轉成 JSON 約 26–32 ms。這段時間主執行緒不會回應 `/health`，和 `/health` 最慢的 14–32 ms 差不多長。
+
+## 延伸練習
+
+接著改這份設計。這幾題沒有標準答案，改完用同樣的方法量 `/health`。
+
+1. 訂單變成一百萬筆。哪一步最先讓 `/health` 超過 50 ms？你會怎麼改？
+2. 同時來了十個 `/export` 請求，會發生什麼事？設計一個「同時最多做兩個，其他排隊」的限制。
+3. 把 `run()` 的計算搬到 worker 執行緒。主執行緒還剩下哪些工作？`/health` 最慢的一次變成多少？
+4. 匯率五分鐘內不會變。加上快取之後，`fetchRate()` 有時立刻有結果、有時要等。呼叫它的程式需要在意這個差別嗎？為什麼用 `async` 函式就不必擔心（[第五篇](/zh-tw/blog/nodejs-callback-order/)）？
+5. 某一筆訂單的資料壞了，`run()` 在迴圈中途拋出錯誤。伺服器會怎樣？改成讓它發出 `'error'` 事件。
