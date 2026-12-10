@@ -5,21 +5,21 @@ pubDate: 2026-12-01
 series:
   id: nodejs
   title: 'How Node.js Runs Your Code'
-  part: 2
+  part: 3
 level: beginner
 prerequisites:
-  - 'Part 1'
+  - 'Part 2'
 ---
 
 import ThreadPool from '../../components/node/ThreadPool.astro';
 
-The [previous part](/blog/nodejs-where-a-call-waits/) showed that while all four pool threads are busy, file reads and host-name lookups wait in a queue for one to come free. This part looks at that queue on its own. The terms are explained in part 1's [prerequisite knowledge](/blog/nodejs-where-a-call-waits/#prerequisite-knowledge). The numbers come from my laptop with Node.js 24.19 on macOS; the diagram replays those measurements and does not run Node.js in your browser.
+The [previous part](/blog/nodejs-where-a-call-waits/) showed that while all four pool threads are busy, file reads and host-name lookups wait in a queue for one to come free. This part looks at that queue on its own. The terms are explained in [part 1: Prerequisites](/blog/nodejs-prerequisites/). The numbers come from my laptop with Node.js 24.19 on macOS; the diagram replays those measurements and does not run Node.js in your browser.
 
 ## Waiting for a Thread
 
 Pool threads sleep while they have nothing to do. When you call `fs.readFile()` or `crypto.pbkdf2()`, the main thread puts the job in the pool's shared queue and wakes a sleeping thread, which takes the job from the queue and runs it. When it finishes, the thread puts the result in the event loop's queue of finished work and signals the main thread, which runs your callback in its poll phase. If no thread is asleep, the job stays in the queue.
 
-The pool has four threads unless you set the `UV_THREADPOOL_SIZE` environment variable when Node.js starts. Each `crypto.pbkdf2()` call here does 300,000 iterations (part 1 used 1.5 million), so it needs one thread for about 70 ms. Choose a pool size, run six of them, and watch the Waiting row: a job there does nothing until a thread is free.
+The pool has four threads unless you set the `UV_THREADPOOL_SIZE` environment variable when Node.js starts. Each `crypto.pbkdf2()` call here does 300,000 iterations (part 2 used 1.5 million), so it needs one thread for about 70 ms. Choose a pool size, run six of them, and watch the Waiting row: a job there does nothing until a thread is free.
 
 <ThreadPool locale="en" />
 

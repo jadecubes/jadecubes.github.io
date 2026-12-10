@@ -113,7 +113,8 @@ const poll = nodes[PHASES.indexOf('poll')];
 	.lt-ring {
 		display: block;
 		width: 100%;
-		max-width: 440px;
+		/* 440px at the base text size (the figure’s 0.85 × 18px), growing with the text on wide screens. */
+		max-width: 28.75em;
 		margin: 0.75em auto 0;
 	}
 	.lt-arc {

@@ -5,16 +5,16 @@ pubDate: 2026-12-01
 series:
   id: nodejs
   title: 'How Node.js Runs Your Code'
-  part: 4
+  part: 5
 level: intermediate
 prerequisites:
-  - 'Part 1'
+  - 'Part 2'
   - 'Promises and async/await'
 ---
 
 import EventLoop from '../../components/node/EventLoop.astro';
 
-The terms are explained in part 1's [prerequisite knowledge](/blog/nodejs-where-a-call-waits/#prerequisite-knowledge), and the order of the event loop's phases in the [previous part](/blog/nodejs-event-loop-phases/). The numbers come from my laptop with Node.js 24.19 on macOS; the diagram steps through the program's measured order and does not run Node.js in your browser.
+The terms are explained in [part 1: Prerequisites](/blog/nodejs-prerequisites/), and the order of the event loop's phases in the [previous part](/blog/nodejs-event-loop-phases/). The numbers come from my laptop with Node.js 24.19 on macOS; the diagram steps through the program's measured order and does not run Node.js in your browser.
 
 ## Four Ways to Run Something Later
 
@@ -35,26 +35,41 @@ Move the same lines out of the `readFile()` callback, into the main script, and 
 
 That is for a CommonJS script like this one. In an ES module (an `.mjs` file, or a package with `"type": "module"`), the main script itself runs while the microtask queue is being emptied. When it ends, the rest of that queue is emptied first, and only then does Node.js turn to the nextTick queue, so in the main script `promise` prints before `nextTick`. Inside the `readFile()` callback the order stays as above.
 
-## A Clinic to Remember It By
+## In Your Code
 
-This is the clinic from [part 1](/blog/nodejs-where-a-call-waits/#the-whole-picture-in-one-clinic): one doctor who, every round, sees the patients whose appointment time has come (the timers phase), then the patients in the waiting room (the poll phase), and then handles the notes on the desk (the check phase).
+Of the four, you use `await` and `setTimeout()` every day, and `setImmediate()` is shown in [part 6](/blog/nodejs-slow-code-blocks-everything/#in-your-code). This section shows where `process.nextTick()` is used in practice: in a library, to let a function return first and then do one more thing.
 
-The four ways above look like this in the clinic:
+A constructor finds that its options are wrong and wants to tell the caller with an `'error'` event. But the constructor has not returned yet, so the caller has had no chance to attach a listener. Emitted now, the event has no listener, so Node.js throws the error and the whole program ends. `process.nextTick()` puts the event off until the constructor has returned:
 
-- **`process.nextTick()` is a task squeezed in between two patients, for example "let me answer as soon as you finish speaking".** A patient registers at the front desk and is about to leave a phone number. If the clinic phoned at the instant of registration, the number would not be on file yet and the call would be lost. So the clinic waits until the patient has finished speaking, then calls before the next patient comes in. This is the example above: the function returns, the caller attaches a listener, and only then is the event emitted. The risk: if every answer raises one more thing to answer, the next patient never gets in.
-- **Promise callbacks come right after**, still before the next patient comes in.
-- **`setImmediate()` is a note on the desk.** One patient's case needs a thousand forms filled in. Doing them all at once keeps the doctor busy for two hours, while the waiting room fills up and every appointment runs late. Instead, the doctor fills in ten forms, leaves a note saying "after this waiting room, continue this case", sees the other patients, and comes back for the next ten. The total time is about the same, but nobody waits long. A note written while handling notes is left for the next round, so the other patients get a turn every round.
-- **`setTimeout()` is an appointment.** "Come back in thirty minutes for your results" suits anything where the time itself matters: a timeout, a retry after a pause, a regular check. An appointment at two o'clock does not mean being seen at two: if the doctor is still with another patient, that patient is finished first, so the delay is only a minimum. And do not book "an appointment in one minute" to mean "do this a little later": the waiting room is empty, yet the doctor sits waiting for that minute to pass. I had one callback put itself off 1,000 times in a row: with `setImmediate()` it took about 14 ms, with `setTimeout(…, 0)` about 1.1 seconds.
+```js
+const { EventEmitter } = require('node:events');
 
-Two more cases are not among the four, but often appear with them:
+class Connection extends EventEmitter {
+  constructor(options) {
+    super();
+    if (!options.host) {
+      const error = new Error('host is required');
+      // Wait until the constructor has returned and the caller has attached a listener
+      process.nextTick(() => this.emit('error', error));
+    }
+  }
+}
 
-- **Waiting for I/O is sending work to the lab, as in part 1.** The doctor sends the work off and sees the next patient, and picks the case up again in the poll phase when the result comes back. Waiting for a database, an HTTP response or a file works this way, so most code needs only `await` and never calls `process.nextTick()`, `setImmediate()` or `setTimeout()` itself.
-- **Heavy computation is surgery, and goes to another doctor.** A six-hour operation split into pieces is still done by the same doctor: every hour of surgery is an hour without consultations. Hand it to a worker thread (a separate thread that runs JavaScript, see [part 5](/blog/nodejs-slow-code-blocks-everything/)) and the clinic doctor keeps seeing patients; when the operation ends, someone comes to the waiting room with the result.
+const connection = new Connection({});
+connection.on('error', (error) => console.log('caught:', error.message));
+```
+
+The program prints `caught: host is required`: `connection.on(...)` runs first, and only then is the event emitted. I removed `process.nextTick()`, called `this.emit(...)` directly and ran it again: the program ended with `Unhandled 'error' event`.
+
+`process.nextTick()` is not part of the JavaScript language, and browsers do not have it. The standard way is `queueMicrotask()`, available in browsers and Node.js alike; its callbacks share a queue with promise callbacks. With `queueMicrotask()` in the example above, the result is the same. The [Node.js documentation](https://nodejs.org/api/process.html#when-to-use-queuemicrotask-vs-processnexttick) recommends `queueMicrotask()` for most cases.
+
+Both need the same care: the event loop does not move on until their callbacks have finished. If a callback keeps queueing new ones, timers and I/O never get a turn.
 
 ## Key Points
 
 - After each callback, the nextTick queue runs first, then promises, and only then the next callback.
 - Do not rely on the order of `setTimeout(…, 0)` and `setImmediate()` in the main script.
+- To let a function return first and then do one more thing, use `queueMicrotask()` or `process.nextTick()`; to let I/O and timers run first, use `setImmediate()`.
 
 ## Check Yourself
 

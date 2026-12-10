@@ -5,22 +5,22 @@ pubDate: 2026-12-04
 series:
   id: nodejs
   title: 'How Node.js Runs Your Code'
-  part: 6
+  part: 7
 level: intermediate
 prerequisites:
-  - 'Parts 1, 2 and 5'
+  - 'Parts 2, 3 and 6'
 ---
 
 import SlowServer from '../../components/node/SlowServer.astro';
 
-The first five parts explain the machinery. This one starts from the symptom instead: the server is slow, so which kind of slow is it, and what do you change? The terms are explained in part 1's [prerequisite knowledge](/blog/nodejs-where-a-call-waits/#prerequisite-knowledge). The numbers come from my laptop (12 cores) with Node.js 24.19 on macOS; the diagram replays those measurements and does not run Node.js in your browser.
+Parts 2 to 6 explain the machinery. This one starts from the symptom instead: the server is slow, so which kind of slow is it, and what do you change? The terms are explained in [part 1: Prerequisites](/blog/nodejs-prerequisites/). The numbers come from my laptop (12 cores) with Node.js 24.19 on macOS; the diagram replays those measurements and does not run Node.js in your browser.
 
 ## First Question: Is the Main Thread Busy, or the Thread Pool?
 
 The earlier parts showed two places where work gets stuck:
 
-- **The main thread**: one piece of JavaScript runs for too long, and every other callback waits ([part 5](/blog/nodejs-slow-code-blocks-everything/)).
-- **The thread pool**: all four threads are busy, so new jobs wait in the queue ([part 2](/blog/nodejs-thread-pool-queue/)).
+- **The main thread**: one piece of JavaScript runs for too long, and every other callback waits ([part 6](/blog/nodejs-slow-code-blocks-everything/)).
+- **The thread pool**: all four threads are busy, so new jobs wait in the queue ([part 3](/blog/nodejs-thread-pool-queue/)).
 
 The two need different fixes, so the first step is to tell them apart. Node.js has a built-in tool that measures the event loop delay, [`monitorEventLoopDelay()`](https://nodejs.org/api/perf_hooks.html#perf_hooksmonitoreventloopdelayoptions). It sets a timer that should run every 10 ms and records how long after the previous run each run really happened. While the main thread is kept busy the timer cannot run, so the longer the main thread is busy, the larger the number. This code prints the largest value of each second:
 
@@ -118,7 +118,7 @@ Send `/report`, and `/health` 50 ms later. `/report` took 506 ms and `/health` t
 
 This time the code has no mistake; the report simply takes that long. Here it is half a second. If it took ten seconds, every other request would wait ten seconds, and a health check would time out.
 
-**The fix.** Move the work to a worker thread (mentioned in [part 5](/blog/nodejs-slow-code-blocks-everything/)), so that the main thread only waits for the result:
+**The fix.** Move the work to a worker thread (mentioned in [part 6](/blog/nodejs-slow-code-blocks-everything/)), so that the main thread only waits for the result:
 
 ```js
 // report-worker.js: buildReport() moves here from server.js
@@ -151,7 +151,7 @@ if (url.pathname === '/report') {
 
 Send 8 `/login` requests at once, then `/lookup` and `/health` 50 ms later. The host-name lookup took 255 ms; it usually takes under 1 ms. But `/health` still took 1 ms, and the event loop delay was only 13 ms.
 
-The main thread is fine, so this is not either of the first two problems. Next, check the thread pool: is the server making many calls that use it at that moment? [Part 1](/blog/nodejs-where-a-call-waits/#where-a-call-goes) lists them. Here the answer is yes: `crypto.pbkdf2()` runs on the thread pool, where the four threads work on the first four hashes (done after 167–224 ms), then on the other four (done after 311–390 ms). `dns.lookup()` needs the pool too ([part 1](/blog/nodejs-where-a-call-waits/)), and it is ninth in line: the threads that come free first go to the four waiting hashes, so the lookup gets a thread only when the first of those is done, a little after 300 ms. That is why a lookup sent at 50 ms took 255 ms. `http.get()` to a host name calls `dns.lookup()` first, so every outgoing request that has to open a new connection is slowed by that much.
+The main thread is fine, so this is not either of the first two problems. Next, check the thread pool: is the server making many calls that use it at that moment? [Part 2](/blog/nodejs-where-a-call-waits/#where-a-call-goes) lists them. Here the answer is yes: `crypto.pbkdf2()` runs on the thread pool, where the four threads work on the first four hashes (done after 167–224 ms), then on the other four (done after 311–390 ms). `dns.lookup()` needs the pool too ([part 2](/blog/nodejs-where-a-call-waits/)), and it is ninth in line: the threads that come free first go to the four waiting hashes, so the lookup gets a thread only when the first of those is done, a little after 300 ms. That is why a lookup sent at 50 ms took 255 ms. `http.get()` to a host name calls `dns.lookup()` first, so every outgoing request that has to open a new connection is slowed by that much.
 
 **The fix.** Make the pool bigger when you start Node.js:
 
@@ -162,15 +162,15 @@ UV_THREADPOOL_SIZE=16 node server.js
 The eight hashes now run at the same time (done after 158–233 ms), some threads are left free, and the lookup takes under 1 ms. That the wait disappears with a bigger pool confirms it was the pool's queue. Two limits:
 
 - It helps only if a thread is left free. With the size set to 8, the eight hashes filled the pool exactly and the lookup still waited 124 ms.
-- A bigger pool only removes the queue; it does not make each hash faster ([part 2](/blog/nodejs-thread-pool-queue/)).
+- A bigger pool only removes the queue; it does not make each hash faster ([part 3](/blog/nodejs-thread-pool-queue/)).
 
 ## Other Problems of the Same Kind
 
 These three also keep the main thread busy, so they raise the event loop delay and are found in the same way as symptoms 1 and 2:
 
 - **Parsing a very large JSON string.** `JSON.parse()` on a 22 MB string took 94 ms in my test. The guide above calls this JSON DOS.
-- **Adding `process.nextTick()` callbacks without end.** I added three million in a row, and a timer set for 10 ms ran at 148 ms; [part 3](/blog/nodejs-event-loop-phases/#why-io-always-gets-its-turn) explains why.
-- **Synchronous calls inside a request's callback**, such as `fs.readFileSync()` ([part 1](/blog/nodejs-where-a-call-waits/)).
+- **Adding `process.nextTick()` callbacks without end.** I added three million in a row, and a timer set for 10 ms ran at 148 ms; [part 4](/blog/nodejs-event-loop-phases/#why-io-always-gets-its-turn) explains why.
+- **Synchronous calls inside a request's callback**, such as `fs.readFileSync()` ([part 2](/blog/nodejs-where-a-call-waits/)).
 
 ## Key Points
 

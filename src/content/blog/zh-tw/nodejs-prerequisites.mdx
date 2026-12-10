@@ -1,0 +1,181 @@
+---
+title: '先備知識：讀這個系列之前要先懂的事'
+description: '整個系列用到的名詞和觀念都整理在這裡：執行緒、執行緒池、libuv、promise、事件迴圈的階段、微任務、setImmediate() 的 immediate 是什麼意思，以及讓出主執行緒要靠哪兩件事。'
+pubDate: 2026-12-09
+series:
+  id: nodejs
+  title: 'Node.js 如何執行你的程式'
+  part: 1
+level: beginner
+prerequisites:
+  - '基本的 JavaScript'
+---
+
+這一篇是整個系列的先備知識。後面每一篇用到的名詞和觀念都整理在這裡：可以先讀一遍，也可以讀到不懂的地方再回來查。多數細節在後面幾篇，文中會指出是哪一篇。範例在 macOS 版 Node.js 24.19 執行過。
+
+## 名詞
+
+### 程式和執行緒
+
+**行程（process）**。一個正在執行的程式。用 `node server.js` 啟動伺服器，就多了一個 Node.js 行程。
+
+**主程式**。交給 `node` 執行的那個檔案裡，最外層的程式碼。
+
+**執行緒（thread）**。作業系統執行的一串指令。一條執行緒一次只做一件事；有好幾條執行緒的程式，就能同時做好幾件事。
+
+**主執行緒（main thread）**。執行你的 JavaScript 的那一條執行緒。你寫的程式碼都在它上面一行一行執行，所以它忙著執行一段程式碼時，其他 JavaScript 都得等。
+
+**會卡住（blocking）**。函式要等事情做完才返回；這段時間，呼叫它的那條執行緒什麼都不能做。例如 `fs.readFileSync()`。
+
+**CPU 密集**。工作的時間都花在計算上，不是在等檔案或網路。例如算雜湊、產報表、解析很大的 JSON。
+
+**worker 執行緒**。用 `worker_threads` 模組另外開的一條執行緒。它能執行 JavaScript，用來做 CPU 密集的工作，和下面的執行緒池不同（[第七篇](/zh-tw/blog/nodejs-finding-what-is-slow/)）。
+
+### 非同步
+
+**I/O**。輸入和輸出：從行程外面進來、或送到行程外面的資料，例如檔案和網路。
+
+**非同步（asynchronous）**。函式不等工作做完就返回，結果晚一點才透過 callback 或 promise 交給你。相反的是同步（synchronous）：做完才返回。
+
+**回呼（callback）**。你交給 Node.js 的函式，等某件工作完成後再被呼叫。下文直接稱為 callback。
+
+**promise**。代表一件工作的結果的物件，工作可能還沒做完。工作完成後，傳給 `.then()` 的 callback 會被呼叫。
+
+**`async` 和 `await`**。在 `async` 函式裡 `await` 一個 promise，函式就停在那一行；promise 完成後，函式從那一行接著執行。函式停著的時候，主執行緒可以做別的事。
+
+**計時器（timer）**。用 `setTimeout()` 或 `setInterval()` 排定、過一段時間才執行的 callback。
+
+**事件和監聽器（listener）**。`EventEmitter` 物件用 `.emit()` 發出事件；用 `.on()` 掛上去、等事件發生時被呼叫的 callback，叫做監聽器。`'error'` 事件發出時如果沒有監聽器，Node.js 會拋出錯誤，程式就結束。
+
+**佇列（queue）**。排隊等著被處理的工作，先到的先處理。
+
+### Node.js 的底層
+
+**socket**。程式透過網路收送資料的端點，例如一條 HTTP 連線的兩端。socket 有資料進來時，作業系統能通知程式。
+
+**libuv**。Node.js 處理所有非同步工作所用的 C 函式庫，包括事件迴圈、執行緒池，以及和作業系統溝通。請參考 [libuv 設計概觀](https://docs.libuv.org/en/v1.x/design.html)。
+
+**執行緒池（thread pool）**。libuv 保留的一小組執行緒，預設四條，專門做會卡住執行緒的工作，例如讀檔或計算密碼雜湊。交給它們做，主執行緒就不必卡在那裡等。執行緒池不執行你的 JavaScript。工作交不交給它，由你呼叫的函式決定：`fs.readFile()` 把讀檔交給它，`fs.readFileSync()` 則在主執行緒上讀（[第二篇](/zh-tw/blog/nodejs-where-a-call-waits/)、[第三篇](/zh-tw/blog/nodejs-thread-pool-queue/)）。
+
+**雜湊（hash）**。把資料算成一串固定長度的值。這個系列常拿 `crypto.pbkdf2()` 當例子：它是刻意設計得很慢的密碼雜湊函式，在執行緒池上執行。
+
+## 事件迴圈
+
+**事件迴圈（event loop）**是主執行緒上不斷重複的迴圈：等工作完成的通知，再執行對應的 callback。它不是另一條執行緒。可以先把它想成三行：
+
+```text
+while (true) {
+  執行到期的計時器 callback                  // timers 階段
+  檢查有沒有 I/O 送到，執行它們的 callback   // poll 階段
+  執行 setImmediate 的 callback              // check 階段
+}
+```
+
+這三行有兩件事要記得：
+
+- **每個 callback 都是你的程式，也都在這條執行緒上執行。** 主執行緒一次只做一件事：它在執行某個 callback 時，`while` 就停在原地，不會往下一行走。
+- **「等待」不是主執行緒在做。** 檔案還在讀、網路回應還在路上的時候，是作業系統或執行緒池在等。結果準備好了，主執行緒才執行對應的 callback（[第二篇](/zh-tw/blog/nodejs-where-a-call-waits/)）。
+
+完整的迴圈每一輪依序走過六個階段（phase），再從頭開始。多出來的三個，寫應用程式時很少用到（[第四篇](/zh-tw/blog/nodejs-event-loop-phases/)）：
+
+- **timers**：執行已到期的 `setTimeout()` 和 `setInterval()` callback。
+- **pending**：執行 libuv 延後的少數 I/O callback，例如某些網路錯誤。
+- **idle/prepare**：libuv 在 poll 之前的內部步驟，你的程式用不到。
+- **poll**：等「I/O 完成了」的通知，再執行對應的 callback，例如讀完的檔案、已送達的回應、新送到的請求。I/O 本身由執行緒池或作業系統去做。
+- **check**：執行 `setImmediate()` 的 callback。
+- **close**：執行關閉時的 callback，例如 socket 的 `'close'` 事件。
+
+## 新的請求在 poll 階段被接起來
+
+HTTP 請求是用戶端經由網路送來的一串位元組，所以收到請求也是 I/O。一個請求送到伺服器的過程是這樣：
+
+1. 用戶端經由網路送出位元組，例如 `GET /health HTTP/1.1`。
+2. 作業系統收下，先放著。你的行程這時還不知道。
+3. 事件迴圈走到 poll 那一行，Node.js 問作業系統「有新的資料嗎」，作業系統回答有。
+4. Node.js 讀出位元組，解析成 HTTP 請求，再呼叫你傳給 `http.createServer()` 的函式。
+
+第 3 步是 Node.js 得知「有請求送到」的唯一位置。主執行緒忙著執行某個 callback 時，`while` 走不到 poll，請求就停在第 2 步等。這就是一段很長的計算會卡住所有其他請求的原因（[第六篇](/zh-tw/blog/nodejs-slow-code-blocks-everything/)）。
+
+## 每個 callback 結束之後：nextTick 和微任務
+
+有兩個佇列不在這三行裡：`process.nextTick()` 的佇列和 promise 的佇列。排在 promise 佇列裡的 callback 叫做**微任務（microtask）**，例如 promise 完成時，傳給 `.then()` 的 callback。
+
+Node.js 每執行完一個 callback，在執行下一個之前，會先清空 nextTick 佇列，再清空微任務佇列。主程式執行完的時候也一樣（[第五篇](/zh-tw/blog/nodejs-callback-order/)）。
+
+所以排進這兩個佇列的工作，一定在 `while` 往下走之前執行，也就是比下一次 poll 早。
+
+## 讓出主執行緒要靠兩件事
+
+「讓出」的意思是：一段很長的計算在中途停下來，讓其他請求先被處理，然後再繼續。它需要兩件事，而且來自不同的地方：
+
+| 需要什麼 | 誰提供 |
+|---|---|
+| 1. 目前的程式停下來，主執行緒才會空出來 | 函式返回，或 `await` |
+| 2. 剩下的工作要等事件迴圈走過 poll 之後才繼續 | `setImmediate()` |
+
+`setImmediate(callback)` 把 callback 排到 check 階段，也就是 poll 的下一階段：等目前的程式結束、這一輪的 poll 處理完，就接著執行。名稱裡的 immediate（立刻）指的是「poll 之後立刻」，不是「現在立刻」。下面這段程式同時用了 `setTimeout()` 和 `setImmediate()`，並印出每個 `console.log` 在開始後多久執行：
+
+```js
+const start = performance.now();
+const elapsed = () => (performance.now() - start).toFixed(1) + ' ms';
+
+setTimeout(() => console.log('timeout', elapsed()), 100);
+setImmediate(() => console.log('immediate', elapsed()));
+console.log('目前的程式', elapsed());
+```
+
+```text
+目前的程式 0.1 ms
+immediate 1.8 ms
+timeout 101.0 ms
+```
+
+`setImmediate()` 寫在 `console.log` 的前一行，它的 callback 卻比 `console.log` 晚執行；但它不像 `setTimeout(callback, 100)` 要等一段時間，幾毫秒內就執行了。
+
+**`setImmediate(callback)` 自己不會讓程式停下來。** 它只是把 callback 記到 check 階段的清單，然後立刻返回，後面的程式照常執行。所以用它讓出時，兩件事都要自己做：把剩下的工作放進 callback，然後讓目前的函式返回。
+
+```js
+function processFrom(orders, start) {
+  const end = Math.min(start + 1000, orders.length);
+  for (let i = start; i < end; i++) {
+    // ……處理 orders[i]……
+  }
+  if (end < orders.length) setImmediate(() => processFrom(orders, end)); // 剩下的排到 poll 之後
+} // 函式返回，主執行緒空出來
+
+processFrom(orders, 0);
+```
+
+`processFrom` 每次處理 1000 筆。從第二次起，它都在 check 階段裡執行，這一輪的 poll 已經過了，所以這時排進去的下一次呼叫要等下一輪的 check 階段才執行，中間一定會經過一次 poll，其他請求就在這時被接起來。
+
+**`node:timers/promises` 模組裡有另一個 `setImmediate()`，它回傳 promise，可以 `await`。** 兩個版本用的是同一個機制，但這個版本一行就完成兩件事：`await` 讓函式停在這一行，promise 在 check 階段完成後，函式才從這裡繼續。
+
+```js
+const timers = require('node:timers/promises');
+
+async function processAll(orders) {
+  for (let i = 0; i < orders.length; i++) {
+    // ……處理 orders[i]……
+    if (i % 1000 === 999) await timers.setImmediate(); // 每 1000 筆讓出一次
+  }
+}
+```
+
+反過來，`await Promise.resolve()`，或 `await` 一個用 `process.nextTick()` 完成的 promise，都只做到第一件事：函式停了，但剩下的工作排在 poll 之前，其他請求還沒輪到，它就又繼續了。這樣什麼都沒讓出（[第八篇](/zh-tw/blog/nodejs-design-practice/)有實測）。`process.nextTick()` 的名稱也容易誤會：聽起來像「下一輪」，其實在 poll 之前就執行。
+
+## 三個「晚一點再執行」的 API
+
+- `process.nextTick(fn)`：目前的程式一結束就執行，在 poll 之前。用在等函式返回後馬上做一件事，例如讓呼叫者先掛好事件監聽器。
+- `setImmediate(fn)`：在 check 階段執行，在 poll 之後。用在把長工作切成小段，讓其他請求排進中間。
+- `setTimeout(fn, ms)`：至少 `ms` 毫秒之後，在 timers 階段執行。用在真的要等一段時間，例如重試之前等 200 ms。
+
+`setTimeout(fn, 0)` 不適合用來讓出：Node.js 會把 0 ms 當成 1 ms，每次都至少白等 1 ms。`process.nextTick()` 是 Node.js 自己的 API，不屬於 JavaScript 語言；標準的 `queueMicrotask()` 多半能做到同樣的事（[第五篇](/zh-tw/blog/nodejs-callback-order/#在你的程式裡)）。
+
+## 重點
+
+- 主執行緒不斷重複三行：timers、poll、check。你的每個 callback 都在這條執行緒上執行。
+- 新的請求只在 poll 階段被接起來。主執行緒忙的時候，請求在作業系統裡等。
+- nextTick 佇列和 promise 佇列不在這三行裡：每個 callback 結束後就清空，比下一次 poll 早。
+- 讓出要靠兩件事：目前的程式停下來（函式返回或 `await`），剩下的工作排到 poll 之後（`setImmediate()`）。immediate 的「立刻」是「poll 之後立刻」，不是現在。
+
+接著到[第二篇](/zh-tw/blog/nodejs-where-a-call-waits/)，看一次呼叫在哪裡等待。

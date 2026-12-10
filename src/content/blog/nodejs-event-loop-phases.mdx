@@ -5,15 +5,15 @@ pubDate: 2026-12-01
 series:
   id: nodejs
   title: 'How Node.js Runs Your Code'
-  part: 3
+  part: 4
 level: advanced
 prerequisites:
-  - 'Parts 1 and 2'
+  - 'Parts 2 and 3'
 ---
 
 import LoopTurn from '../../components/node/LoopTurn.astro';
 
-Part 1's [prerequisite knowledge](/blog/nodejs-where-a-call-waits/#prerequisite-knowledge) lists the event loop's phases. This part walks through them again with examples, then looks at why they come in this order.
+[Part 1: Prerequisites](/blog/nodejs-prerequisites/) lists the event loop's phases. This part walks through them again with examples, then looks at why they come in this order.
 
 ## How Does One Thread Wait for Many Things?
 
@@ -51,7 +51,7 @@ In the diagram, first go once around with “What each phase is for”, then pic
 
 Each phase runs only the work that was queued when the phase began. The libuv documentation gives timers as the example: the loop updates its idea of “now” once per turn, so a timer that becomes due while timers are running waits for the next turn. Node.js’s `setImmediate()` works the same way: if a `setImmediate()` callback calls `setImmediate()` again, the new callback waits for the next turn.
 
-That means as long as every callback finishes, each phase has a limited amount of work, so every turn reaches poll, and finished I/O is handled by the next poll at the latest. Reaching poll is not the same as reaching it soon, though: one slow callback makes everything else wait, as [part 5](/blog/nodejs-slow-code-blocks-everything/) shows.
+That means as long as every callback finishes, each phase has a limited amount of work, so every turn reaches poll, and finished I/O is handled by the next poll at the latest. Reaching poll is not the same as reaching it soon, though: one slow callback makes everything else wait, as [part 6](/blog/nodejs-slow-code-blocks-everything/) shows.
 
 The exceptions are `process.nextTick()` and promise callbacks. They belong to no phase: after every callback, Node.js empties their queues, including anything added while emptying them. So code that keeps adding nextTick callbacks stops the loop from ever reaching poll, and I/O waits. The next part steps through a program to show which of these runs first.
 

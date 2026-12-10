@@ -5,15 +5,15 @@ pubDate: 2026-12-01
 series:
   id: nodejs
   title: 'How Node.js Runs Your Code'
-  part: 5
+  part: 6
 level: beginner
 prerequisites:
-  - 'Part 1'
+  - 'Part 2'
 ---
 
 import Blocking from '../../components/node/Blocking.astro';
 
-The terms are explained in part 1's [prerequisite knowledge](/blog/nodejs-where-a-call-waits/#prerequisite-knowledge). The numbers come from my laptop with Node.js 24.19 on macOS; the diagram replays those measurements and does not run Node.js in your browser.
+The terms are explained in [part 1: Prerequisites](/blog/nodejs-prerequisites/). The numbers come from my laptop with Node.js 24.19 on macOS; the diagram replays those measurements and does not run Node.js in your browser.
 
 ## While the Main Thread Is Busy
 
@@ -34,7 +34,36 @@ setTimeout(() => clearInterval(timer), 1300);
 
 <Blocking locale="en" />
 
-A server behaves the same way: while one request's callback computes something for 600 ms, every other request waits up to 600 ms. The usual fixes are to move CPU-heavy work to a worker thread with `worker_threads` (a separate thread that runs JavaScript, unlike the pool threads in part 1), or to split it into small pieces so the event loop can run between them. The Node.js guide [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) covers both.
+A server behaves the same way: while one request's callback computes something for 600 ms, every other request waits up to 600 ms. The usual fixes are to move CPU-heavy work to a worker thread with `worker_threads` (a separate thread that runs JavaScript, unlike the pool threads in part 2), or to split it into small pieces so the event loop can run between them. The Node.js guide [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) covers both.
+
+## In Your Code
+
+Split long work into small pieces, and yield the main thread after each one. The `setImmediate()` from `timers/promises` returns a promise; `await` it, and the event loop goes round once, running due timers and other callbacks, before your code continues with the next piece. Here is the 600 ms of work from above, split into 60 pieces of 10 ms:
+
+```js
+const timers = require('node:timers/promises');
+
+const start = Date.now();
+const timer = setInterval(() => console.log(`tick at ${Date.now() - start} ms`), 100);
+
+async function work() {
+  for (let chunk = 0; chunk < 60; chunk++) {
+    const chunkStart = Date.now();
+    while (Date.now() - chunkStart < 10) {} // Each piece keeps the main thread busy for 10 ms
+    await timers.setImmediate(); // Yield the main thread: due timers and other callbacks run first
+  }
+  console.log(`work done at ${Date.now() - start} ms`);
+}
+
+setTimeout(work, 250);
+setTimeout(() => clearInterval(timer), 1300);
+```
+
+When I ran it, `tick` kept printing every 100 ms while the work was going on, each time at most about 10 ms late, which is the length of one piece; the work finished at about 850 ms, so it still took about 600 ms in total.
+
+In real code, one piece is usually a batch of data: for example, `await timers.setImmediate()` once every 1,000 records. However long one piece is, that is the longest other requests wait.
+
+Splitting only lets other work get in between; the computation still uses the main thread. For those 600 ms the main thread is computing most of the time, so the server still handles fewer requests. When the computation is heavy and frequent, use a worker thread instead; [part 7](/blog/nodejs-finding-what-is-slow/) has a full example.
 
 ## Key Points
 

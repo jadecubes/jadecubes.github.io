@@ -5,21 +5,21 @@ pubDate: 2026-12-01
 series:
   id: nodejs
   title: 'Node.js 如何執行你的程式'
-  part: 2
+  part: 3
 level: beginner
 prerequisites:
-  - '第一篇'
+  - '第二篇'
 ---
 
 import ThreadPool from '../../../components/node/ThreadPool.astro';
 
-[上一篇](/zh-tw/blog/nodejs-where-a-call-waits/)看到，執行緒池的四條執行緒都在忙時，讀檔和查主機名稱都要排隊，等一條執行緒空出來。這篇單獨看這個佇列。用到的名詞在第一篇的[先備知識](/zh-tw/blog/nodejs-where-a-call-waits/#先備知識)說明；圖裡的數字是在我的筆電上用 macOS 版 Node.js 24.19 測得的，圖重播的是測量結果，並不是在你的瀏覽器裡執行 Node.js。
+[上一篇](/zh-tw/blog/nodejs-where-a-call-waits/)看到，執行緒池的四條執行緒都在忙時，讀檔和查主機名稱都要排隊，等一條執行緒空出來。這篇單獨看這個佇列。用到的名詞在[第一篇：先備知識](/zh-tw/blog/nodejs-prerequisites/)說明；圖裡的數字是在我的筆電上用 macOS 版 Node.js 24.19 測得的，圖重播的是測量結果，並不是在你的瀏覽器裡執行 Node.js。
 
 ## 排隊等執行緒
 
 執行緒池的執行緒沒事時在睡覺。呼叫 `fs.readFile()` 或 `crypto.pbkdf2()` 時，主執行緒把工作放進執行緒池共用的佇列，再叫醒一條睡著的執行緒，由它從佇列取出工作來做。做完後，那條執行緒把結果放進事件迴圈的完成佇列，並通知主執行緒；主執行緒在 poll 階段執行你的 callback。沒有睡著的執行緒時，工作就留在佇列裡。
 
-除非在啟動 Node.js 時設定環境變數 `UV_THREADPOOL_SIZE`，執行緒池都是四條執行緒。這裡每個 `crypto.pbkdf2()` 做 30 萬次迭代（第一篇是 150 萬次），各需一條執行緒約 70 ms。選一個執行緒池大小，執行六個這樣的工作，並留意「排隊中」那一列：在那裡的工作，要等到有執行緒空出來才能開始。
+除非在啟動 Node.js 時設定環境變數 `UV_THREADPOOL_SIZE`，執行緒池都是四條執行緒。這裡每個 `crypto.pbkdf2()` 做 30 萬次迭代（第二篇是 150 萬次），各需一條執行緒約 70 ms。選一個執行緒池大小，執行六個這樣的工作，並留意「排隊中」那一列：在那裡的工作，要等到有執行緒空出來才能開始。
 
 <ThreadPool locale="zh-tw" />
 

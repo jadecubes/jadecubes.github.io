@@ -5,15 +5,15 @@ pubDate: 2026-12-01
 series:
   id: nodejs
   title: 'Node.js 如何运行你的代码'
-  part: 3
+  part: 4
 level: advanced
 prerequisites:
-  - '第一篇和第二篇'
+  - '第二篇和第三篇'
 ---
 
 import LoopTurn from '../../../components/node/LoopTurn.astro';
 
-第一篇的[前置知识](/zh-cn/blog/nodejs-where-a-call-waits/#前置知识)列过事件循环的各个阶段。这篇先用例子把它们重走一遍，然后看为什么是这个顺序。
+[第一篇：前置知识](/zh-cn/blog/nodejs-prerequisites/)列过事件循环的各个阶段。这篇先用例子把它们重走一遍，然后看为什么是这个顺序。
 
 ## 一个线程，怎么等很多事？
 
@@ -51,7 +51,7 @@ import LoopTurn from '../../../components/node/LoopTurn.astro';
 
 每个阶段只执行开始时已经排好的工作。libuv 文档举了定时器的例子：事件循环每一轮只更新一次“现在几点”，处理定时器途中才到期的，要等下一轮。Node.js 的 `setImmediate()` 也一样：在它的回调里再调用 `setImmediate()`，新的回调要等下一轮才执行。
 
-这意味着：只要每个回调都会结束，每个阶段的工作就是有限的，所以每一轮一定走得到 poll，已完成的 I/O 最晚在下一次 poll 被处理。不过“走得到”不等于“走得快”：一个慢的回调会让其他事一起等，[第五篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/)会看到。
+这意味着：只要每个回调都会结束，每个阶段的工作就是有限的，所以每一轮一定走得到 poll，已完成的 I/O 最晚在下一次 poll 被处理。不过“走得到”不等于“走得快”：一个慢的回调会让其他事一起等，[第六篇](/zh-cn/blog/nodejs-slow-code-blocks-everything/)会看到。
 
 例外是 `process.nextTick()` 和 promise 的回调。它们不属于任何阶段：每个回调结束后，Node.js 都会把它们的队列清空，连清空途中新加入的也一起执行。所以不断加入 nextTick 回调，事件循环就永远走不到 poll，I/O 只能一直等。下一篇一步步运行一段代码，看这几种方法谁先谁后。
 

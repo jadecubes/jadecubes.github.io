@@ -1,0 +1,181 @@
+---
+title: 'Prerequisites: What to Know Before You Read This Series'
+description: 'The terms and ideas the whole series uses, in one place: threads, the thread pool, libuv, promises, the phases of the event loop, microtasks, what the "immediate" in setImmediate() means, and the two things that yielding the main thread needs.'
+pubDate: 2026-12-09
+series:
+  id: nodejs
+  title: 'How Node.js Runs Your Code'
+  part: 1
+level: beginner
+prerequisites:
+  - 'Basic JavaScript'
+---
+
+This part has the prerequisites for the whole series. It collects the terms and ideas that the later parts use: read it through first, or come back when you meet something you do not know. Most of the details are in the later parts, and the text says which one. The examples were run with Node.js 24.19 on macOS.
+
+## Terms
+
+### Programs and Threads
+
+**Process.** A program that is running. When you start a server with `node server.js`, there is one more Node.js process.
+
+**Main program.** The top-level code of the file you give to `node`.
+
+**Thread.** A sequence of instructions that the operating system runs. One thread does one thing at a time; a program with several threads can do several things at once.
+
+**Main thread.** The thread that runs your JavaScript. All your code runs on it, one line after another, so while it is busy with one piece of code, the rest of your JavaScript waits.
+
+**Blocking.** A blocking call does not return until its work is done; meanwhile the thread that made it can do nothing else. `fs.readFileSync()` is one.
+
+**CPU-intensive.** Work that spends its time calculating, not waiting for a file or the network. Examples: hashing, building a report, parsing a very large JSON text.
+
+**Worker thread.** One more thread that you start with the `worker_threads` module. It can run JavaScript, and you use it for CPU-intensive work. It is not the same as the thread pool below ([part 7](/blog/nodejs-finding-what-is-slow/)).
+
+### Asynchronous Work
+
+**I/O.** Input and output: data that comes into the process from outside or goes out of it, such as files and the network.
+
+**Asynchronous.** An asynchronous function returns before its work is done and gives you the result later, through a callback or a promise. The opposite is synchronous: it returns when the work is done.
+
+**Callback.** A function you pass to Node.js to be called later, when some work has finished.
+
+**Promise.** An object that stands for the result of some work, which may not have finished yet. When the work finishes, the callback you passed to `.then()` is called.
+
+**`async` and `await`.** When an `async` function uses `await` on a promise, the function stops at that line. When the promise finishes, the function continues from that line. While the function is stopped, the main thread can do other things.
+
+**Timer.** A callback that `setTimeout()` or `setInterval()` schedules to run after some time.
+
+**Event and listener.** An `EventEmitter` object sends an event with `.emit()`. A callback that you attach with `.on()`, to be called when the event happens, is a listener. If an `'error'` event is sent and it has no listener, Node.js throws the error and the program ends.
+
+**Queue.** Work that waits in line to be handled, first come, first served.
+
+### Under Node.js
+
+**Socket.** The endpoint a program sends and receives network data through, such as either end of an HTTP connection. The operating system can tell a program when data arrives on a socket.
+
+**libuv.** The C library that Node.js uses for everything asynchronous: the event loop, the thread pool, and talking to the operating system. See the [libuv design overview](https://docs.libuv.org/en/v1.x/design.html).
+
+**Thread pool.** A small set of threads, four by default, that libuv keeps for work that would otherwise block the main thread, such as reading a file or hashing a password. It never runs your JavaScript. The function you call decides whether work goes to the pool: `fs.readFile()` sends the read there, while `fs.readFileSync()` reads on the main thread ([part 2](/blog/nodejs-where-a-call-waits/), [part 3](/blog/nodejs-thread-pool-queue/)).
+
+**Hash.** A fixed-length value computed from some data. This series often uses `crypto.pbkdf2()` as an example: it is a password hash function that is slow on purpose, and it runs on the thread pool.
+
+## The Event Loop
+
+The **event loop** is a loop that repeats on the main thread: it waits for news that work has finished, then runs the callbacks attached to it. It is not another thread. To begin with, think of it as three lines:
+
+```text
+while (true) {
+  run the callbacks of timers that are due        // timers phase
+  check for I/O that arrived, run its callbacks   // poll phase
+  run the setImmediate callbacks                  // check phase
+}
+```
+
+Remember two things about these lines:
+
+- **Every callback is your code, and it runs on this thread.** The main thread does one thing at a time: while it runs a callback, the `while` stands still and does not move to the next line.
+- **The main thread does not do the waiting.** While a file is being read or a network reply is on its way, the operating system or the thread pool waits. The main thread runs the callback only when the result is ready ([part 2](/blog/nodejs-where-a-call-waits/)).
+
+The full loop goes through six phases in order on each round, then starts again. Application code rarely needs the three extra ones ([part 4](/blog/nodejs-event-loop-phases/)):
+
+- **timers** runs the `setTimeout()` and `setInterval()` callbacks that are due.
+- **pending** runs a few I/O callbacks that libuv put off, such as some network errors.
+- **idle/prepare** are libuv's internal steps just before poll. Your code cannot use them.
+- **poll** waits for news that I/O has finished, then runs its callbacks, such as for a finished file read, a response that has arrived, or a new request. The I/O itself is done by a pool thread or the operating system.
+- **check** runs `setImmediate()` callbacks.
+- **close** runs close callbacks, such as a socket's `'close'` event.
+
+## A New Request Is Picked Up in the Poll Phase
+
+An HTTP request is a series of bytes that a client sends over the network, so receiving a request is I/O too. A request reaches the server like this:
+
+1. The client sends bytes over the network, for example `GET /health HTTP/1.1`.
+2. The operating system receives them and holds them. Your process does not know yet.
+3. The event loop reaches the poll line. Node.js asks the operating system "is there new data?", and the operating system answers yes.
+4. Node.js reads the bytes, parses them as an HTTP request, and calls the function you passed to `http.createServer()`.
+
+Step 3 is the only place where Node.js learns that a request has arrived. While the main thread is busy with a callback, the `while` cannot reach poll, and the request waits at step 2. That is why one long calculation blocks every other request ([part 6](/blog/nodejs-slow-code-blocks-everything/)).
+
+## After Each Callback Ends: nextTick and Microtasks
+
+Two queues are not on any of the three lines: the `process.nextTick()` queue and the promise queue. A callback in the promise queue is called a **microtask**, for example the callback you passed to `.then()` when its promise finishes.
+
+After each callback, and before it runs the next one, Node.js empties the nextTick queue and then the microtask queue. It does the same when the main program ends ([part 5](/blog/nodejs-callback-order/)).
+
+So work in these two queues always runs before the `while` moves on, which means before the next poll.
+
+## Yielding the Main Thread Needs Two Things
+
+To "yield" means: a long calculation stops part of the way through, lets other requests be handled first, and then continues. It needs two things, and they come from different places:
+
+| What is needed | What provides it |
+|---|---|
+| 1. The current code stops, so the main thread is free | The function returns, or `await` |
+| 2. The rest of the work continues only after the event loop has passed poll | `setImmediate()` |
+
+`setImmediate(callback)` schedules the callback for the check phase, the phase right after poll: it runs as soon as the current code has ended and this round's poll is done. The "immediate" in the name means "immediately after poll", not "right now". The code below uses both `setTimeout()` and `setImmediate()`, and prints how long after the start each `console.log` runs:
+
+```js
+const start = performance.now();
+const elapsed = () => (performance.now() - start).toFixed(1) + ' ms';
+
+setTimeout(() => console.log('timeout', elapsed()), 100);
+setImmediate(() => console.log('immediate', elapsed()));
+console.log('current code', elapsed());
+```
+
+```text
+current code 0.1 ms
+immediate 1.8 ms
+timeout 101.0 ms
+```
+
+`setImmediate()` is written on the line before the `console.log`, but its callback runs later than the `console.log`. Unlike `setTimeout(callback, 100)`, though, it waits for no delay and runs within a few milliseconds.
+
+**`setImmediate(callback)` does not stop your code.** It only adds the callback to the list for the check phase and returns at once, and the code after it runs as usual. So when you yield with it, you do both things yourself: put the rest of the work in the callback, then let the current function return.
+
+```js
+function processFrom(orders, start) {
+  const end = Math.min(start + 1000, orders.length);
+  for (let i = start; i < end; i++) {
+    // ... process orders[i] ...
+  }
+  if (end < orders.length) setImmediate(() => processFrom(orders, end)); // the rest goes after poll
+} // the function returns, and the main thread is free
+
+processFrom(orders, 0);
+```
+
+`processFrom` handles 1,000 orders per call. From the second call on, it runs in the check phase, after this round's poll, so the next call it schedules there waits for the check phase of the next round. The event loop always passes poll in between, and that is when other requests are picked up.
+
+**The `node:timers/promises` module has another `setImmediate()`. It returns a promise, so you can `await` it.** Both versions use the same mechanism, but this one does both things in one line: `await` stops the function at this line, and the function continues from here after the promise resolves in the check phase.
+
+```js
+const timers = require('node:timers/promises');
+
+async function processAll(orders) {
+  for (let i = 0; i < orders.length; i++) {
+    // ... process orders[i] ...
+    if (i % 1000 === 999) await timers.setImmediate(); // yield every 1,000 orders
+  }
+}
+```
+
+In contrast, `await Promise.resolve()`, or awaiting a promise that `process.nextTick()` resolves, does only the first thing: the function stops, but the rest of the work is queued before poll, so it continues before any other request gets a turn. That yields nothing ([part 8](/blog/nodejs-design-practice/) has measurements). The name `process.nextTick()` is also misleading: it sounds like "on the next round", but it runs before poll.
+
+## Three APIs That Run Something Later
+
+- `process.nextTick(fn)`: runs as soon as the current code ends, before poll. Use it to do one thing right after a function returns, for example so the caller can attach event listeners first.
+- `setImmediate(fn)`: runs in the check phase, after poll. Use it to cut long work into pieces so other requests fit in between.
+- `setTimeout(fn, ms)`: runs in the timers phase, after at least `ms` milliseconds. Use it to wait for a real length of time, for example 200 ms before a retry.
+
+`setTimeout(fn, 0)` is a poor way to yield: Node.js treats 0 ms as 1 ms, so each yield waits at least 1 ms for nothing. `process.nextTick()` is a Node.js API and not part of the JavaScript language; the standard `queueMicrotask()` does the same job in most cases ([part 5](/blog/nodejs-callback-order/#in-your-code)).
+
+## Key Points
+
+- The main thread repeats three lines: timers, poll, check. Every one of your callbacks runs on this thread.
+- A new request is picked up only in the poll phase. While the main thread is busy, the request waits in the operating system.
+- The nextTick queue and the promise queue are not on the three lines: they are emptied after each callback, before the next poll.
+- Yielding needs two things: the current code stops (the function returns, or `await`), and the rest of the work is queued after poll (`setImmediate()`). The "immediate" in its name means "immediately after poll", not "now".
+
+Next, go to [part 2](/blog/nodejs-where-a-call-waits/) to see where a call waits.

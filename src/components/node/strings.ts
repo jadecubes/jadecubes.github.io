@@ -269,8 +269,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 						{ text: 'Your code calls setTimeout(cb, 10). The call returns at once.' },
 						{ text: 'The timer goes into the event loop’s own list. No thread of its own and no notice from the operating system is needed: the loop keeps time itself.' },
 						{
-							text: 'With nothing else to do, the event loop sleeps in poll, but at most until the timer is due; part 3 shows how it works that out.',
-							busy: 'With nothing else to do, the event loop sleeps in poll, but at most until the timer is due; part 3 shows how it works that out. The pool plays no part.',
+							text: 'With nothing else to do, the event loop sleeps in poll, but at most until the timer is due; part 4 shows how it works that out.',
+							busy: 'With nothing else to do, the event loop sleeps in poll, but at most until the timer is due; part 4 shows how it works that out. The pool plays no part.',
 						},
 						{ text: 'Back in its timers phase, the event loop runs your callback. Measured: about 11 ms, busy pool or not.' },
 					],
@@ -332,8 +332,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					steps: [
 						{ text: 'Your code calls JSON.parse() on 10 MB of text. Parsing is pure computing: no Node.js API, no libuv, nothing to wait for.' },
 						{
-							text: 'So it runs on the main thread from start to finish. Measured: about 42 ms. For that long no callback can run, not even one whose I/O has finished; part 5 shows what that costs.',
-							busy: 'So it runs on the main thread from start to finish. Measured: about 44 ms with the pool busy, almost unchanged, since pbkdf2() runs on other threads. For that long no callback can run; part 5 shows what that costs.',
+							text: 'So it runs on the main thread from start to finish. Measured: about 42 ms. For that long no callback can run, not even one whose I/O has finished; part 6 shows what that costs.',
+							busy: 'So it runs on the main thread from start to finish. Measured: about 44 ms with the pool busy, almost unchanged, since pbkdf2() runs on other threads. For that long no callback can run; part 6 shows what that costs.',
 						},
 					],
 				},
@@ -442,7 +442,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			ready: 'Choose a pool size, then run the six jobs.',
 			summary: (threads, waited, ms) =>
 				waited > 0
-					? `${threads} ${threads === 1 ? 'thread' : 'threads'}: ${waited} of the 6 jobs waited in the queue for a free thread, the same wait that held up fs.readFile() in part 1. All finished after about ${ms} ms.`
+					? `${threads} ${threads === 1 ? 'thread' : 'threads'}: ${waited} of the 6 jobs waited in the queue for a free thread, the same wait that held up fs.readFile() in part 2. All finished after about ${ms} ms.`
 					: `${threads} threads: no job waited, so all six finished after about ${ms} ms, sooner than with four threads, although jobs took up to about 100 ms each instead of about 70.`,
 		},
 		blocking: {
@@ -643,8 +643,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 						{ text: '你的程式呼叫 setTimeout(cb, 10)。呼叫立刻返回。' },
 						{ text: '計時器放進事件迴圈自己的清單。不必派執行緒專門等它，也不需要作業系統通知：時間由事件迴圈自己算。' },
 						{
-							text: '沒有別的事可做，事件迴圈在 poll 睡著，但最多只睡到計時器到期；它怎麼算出這個時間，見第三篇。',
-							busy: '沒有別的事可做，事件迴圈在 poll 睡著，但最多只睡到計時器到期；它怎麼算出這個時間，見第三篇。執行緒池完全沒有參與。',
+							text: '沒有別的事可做，事件迴圈在 poll 睡著，但最多只睡到計時器到期；它怎麼算出這個時間，見第四篇。',
+							busy: '沒有別的事可做，事件迴圈在 poll 睡著，但最多只睡到計時器到期；它怎麼算出這個時間，見第四篇。執行緒池完全沒有參與。',
 						},
 						{ text: '回到 timers 階段，事件迴圈執行你的 callback。實測：約 11 ms，執行緒池忙不忙都一樣。' },
 					],
@@ -706,8 +706,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					steps: [
 						{ text: '你的程式對 10 MB 的文字呼叫 JSON.parse()。解析純粹是計算：不經過 Node.js API，不經過 libuv，也沒有要等的東西。' },
 						{
-							text: '所以它從頭到尾都在主執行緒上執行。實測：約 42 ms。這段時間裡沒有任何 callback 能執行，連 I/O 已經完成的也不行；第五篇會看到這有多大的代價。',
-							busy: '所以它從頭到尾都在主執行緒上執行。實測：執行緒池忙碌時約 44 ms，幾乎不變，因為 pbkdf2() 在其他執行緒上跑。這段時間裡沒有任何 callback 能執行；第五篇會看到這有多大的代價。',
+							text: '所以它從頭到尾都在主執行緒上執行。實測：約 42 ms。這段時間裡沒有任何 callback 能執行，連 I/O 已經完成的也不行；第六篇會看到這有多大的代價。',
+							busy: '所以它從頭到尾都在主執行緒上執行。實測：執行緒池忙碌時約 44 ms，幾乎不變，因為 pbkdf2() 在其他執行緒上跑。這段時間裡沒有任何 callback 能執行；第六篇會看到這有多大的代價。',
 						},
 					],
 				},
@@ -816,7 +816,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			ready: '選一個執行緒池大小，再執行六個工作。',
 			summary: (threads, waited, ms) =>
 				waited > 0
-					? `${threads} 條執行緒：六個工作中有 ${waited} 個在佇列裡等待空出的執行緒，就是第一篇裡拖慢 fs.readFile() 的那種等待。約 ${ms} ms 後全部完成。`
+					? `${threads} 條執行緒：六個工作中有 ${waited} 個在佇列裡等待空出的執行緒，就是第二篇裡拖慢 fs.readFile() 的那種等待。約 ${ms} ms 後全部完成。`
 					: `${threads} 條執行緒：沒有工作需要等，所以六個工作約 ${ms} ms 後全部完成，比四條執行緒時早，不過每個工作最多花到約 100 ms，而不是約 70 ms。`,
 		},
 		blocking: {
@@ -1017,8 +1017,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 						{ text: '你的代码调用 setTimeout(cb, 10)。调用立即返回。' },
 						{ text: '定时器放进事件循环自己的列表。不必派线程专门等它，也不需要操作系统通知：时间由事件循环自己算。' },
 						{
-							text: '没有别的事可做，事件循环在 poll 睡着，但最多只睡到定时器到期；它怎么算出这个时间，见第三篇。',
-							busy: '没有别的事可做，事件循环在 poll 睡着，但最多只睡到定时器到期；它怎么算出这个时间，见第三篇。线程池完全没有参与。',
+							text: '没有别的事可做，事件循环在 poll 睡着，但最多只睡到定时器到期；它怎么算出这个时间，见第四篇。',
+							busy: '没有别的事可做，事件循环在 poll 睡着，但最多只睡到定时器到期；它怎么算出这个时间，见第四篇。线程池完全没有参与。',
 						},
 						{ text: '回到 timers 阶段，事件循环执行你的回调。实测：约 11 ms，线程池忙不忙都一样。' },
 					],
@@ -1080,8 +1080,8 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 					steps: [
 						{ text: '你的代码对 10 MB 的文本调用 JSON.parse()。解析纯粹是计算：不经过 Node.js API，不经过 libuv，也没有要等的东西。' },
 						{
-							text: '所以它从头到尾都在主线程上执行。实测：约 42 ms。这段时间里没有任何回调能执行，连 I/O 已经完成的也不行；第五篇会看到这有多大的代价。',
-							busy: '所以它从头到尾都在主线程上执行。实测：线程池繁忙时约 44 ms，几乎不变，因为 pbkdf2() 在其他线程上跑。这段时间里没有任何回调能执行；第五篇会看到这有多大的代价。',
+							text: '所以它从头到尾都在主线程上执行。实测：约 42 ms。这段时间里没有任何回调能执行，连 I/O 已经完成的也不行；第六篇会看到这有多大的代价。',
+							busy: '所以它从头到尾都在主线程上执行。实测：线程池繁忙时约 44 ms，几乎不变，因为 pbkdf2() 在其他线程上跑。这段时间里没有任何回调能执行；第六篇会看到这有多大的代价。',
 						},
 					],
 				},
@@ -1190,7 +1190,7 @@ export const NODE_DIAGRAM_TEXT: Record<Locale, NodeDiagramText> = {
 			ready: '选一个线程池大小，再运行六个任务。',
 			summary: (threads, waited, ms) =>
 				waited > 0
-					? `${threads} 个线程：六个任务中有 ${waited} 个在队列里等待空出的线程，就是第一篇里拖慢 fs.readFile() 的那种等待。约 ${ms} ms 后全部完成。`
+					? `${threads} 个线程：六个任务中有 ${waited} 个在队列里等待空出的线程，就是第二篇里拖慢 fs.readFile() 的那种等待。约 ${ms} ms 后全部完成。`
 					: `${threads} 个线程：没有任务需要等，所以六个任务约 ${ms} ms 后全部完成，比四个线程时早，不过每个任务最多花到约 100 ms，而不是约 70 ms。`,
 		},
 		blocking: {

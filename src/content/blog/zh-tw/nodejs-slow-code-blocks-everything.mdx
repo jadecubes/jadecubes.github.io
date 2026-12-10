@@ -5,15 +5,15 @@ pubDate: 2026-12-01
 series:
   id: nodejs
   title: 'Node.js 如何執行你的程式'
-  part: 5
+  part: 6
 level: beginner
 prerequisites:
-  - '第一篇'
+  - '第二篇'
 ---
 
 import Blocking from '../../../components/node/Blocking.astro';
 
-用到的名詞在第一篇的[先備知識](/zh-tw/blog/nodejs-where-a-call-waits/#先備知識)說明。圖裡的數字是在我的筆電上用 macOS 版 Node.js 24.19 測得的，圖重播的是測量結果，並不是在你的瀏覽器裡執行 Node.js。
+用到的名詞在[第一篇：先備知識](/zh-tw/blog/nodejs-prerequisites/)說明。圖裡的數字是在我的筆電上用 macOS 版 Node.js 24.19 測得的，圖重播的是測量結果，並不是在你的瀏覽器裡執行 Node.js。
 
 ## 主執行緒忙的時候
 
@@ -34,7 +34,36 @@ setTimeout(() => clearInterval(timer), 1300);
 
 <Blocking locale="zh-tw" />
 
-伺服器也是一樣：只要一個請求的 callback 花 600 ms 算東西，其他所有請求就可能都要等上 600 ms。常見的解法是用 `worker_threads` 把 CPU 密集的工作移到 worker 執行緒（另開一條能執行 JavaScript 的執行緒，和第一篇的執行緒池不同），或把它切成小塊，讓事件迴圈可以在小塊之間運轉。Node.js 的指南 [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) 兩種做法都有說明。
+伺服器也是一樣：只要一個請求的 callback 花 600 ms 算東西，其他所有請求就可能都要等上 600 ms。常見的解法是用 `worker_threads` 把 CPU 密集的工作移到 worker 執行緒（另開一條能執行 JavaScript 的執行緒，和第二篇的執行緒池不同），或把它切成小塊，讓事件迴圈可以在小塊之間運轉。Node.js 的指南 [Don't Block the Event Loop](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop) 兩種做法都有說明。
+
+## 在你的程式裡
+
+把長時間的工作切成小段，每做完一段就讓出主執行緒。`timers/promises` 的 `setImmediate()` 回傳一個 promise，`await` 它，事件迴圈就會先繞一圈，執行到期的計時器和其他 callback，再回來接著做下一段。把上面那 600 ms 的工作切成 60 段、每段 10 ms：
+
+```js
+const timers = require('node:timers/promises');
+
+const start = Date.now();
+const timer = setInterval(() => console.log(`tick at ${Date.now() - start} ms`), 100);
+
+async function work() {
+  for (let chunk = 0; chunk < 60; chunk++) {
+    const chunkStart = Date.now();
+    while (Date.now() - chunkStart < 10) {} // 每一小段讓主執行緒忙 10 ms
+    await timers.setImmediate(); // 讓出主執行緒：到期的計時器和其他 callback 先執行
+  }
+  console.log(`work done at ${Date.now() - start} ms`);
+}
+
+setTimeout(work, 250);
+setTimeout(() => clearInterval(timer), 1300);
+```
+
+我執行的結果：工作進行的期間，`tick` 照樣每 100 ms 印出一次，每次最多晚約 10 ms，也就是一小段的長度；工作在約 850 ms 時做完，總共還是花了約 600 ms。
+
+真實的程式裡，一小段通常是「處理一批資料」，例如每處理 1000 筆就 `await timers.setImmediate()` 一次。一段多長，其他請求最多就多等那麼久。
+
+切段只是讓其他工作能插進來，計算本身仍然占用主執行緒：工作進行的那 600 ms，主執行緒大部分時間都在算，伺服器能處理的請求還是變少。計算很重、又常常發生時，改用 worker 執行緒，[第七篇](/zh-tw/blog/nodejs-finding-what-is-slow/)有完整的例子。
 
 ## 重點
 

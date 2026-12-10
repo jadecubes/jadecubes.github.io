@@ -5,22 +5,22 @@ pubDate: 2026-12-04
 series:
   id: nodejs
   title: 'Node.js 如何執行你的程式'
-  part: 6
+  part: 7
 level: intermediate
 prerequisites:
-  - '第一篇、第二篇和第五篇'
+  - '第二篇、第三篇和第六篇'
 ---
 
 import SlowServer from '../../../components/node/SlowServer.astro';
 
-前五篇說明機制，這篇反過來從症狀出發：伺服器變慢了，怎麼知道是哪一種慢、該怎麼改？用到的名詞在第一篇的[先備知識](/zh-tw/blog/nodejs-where-a-call-waits/#先備知識)說明。文中的數字是在我的筆電（12 核心）上用 macOS 版 Node.js 24.19 測得的；圖重播的是測量結果，並不是在你的瀏覽器裡執行 Node.js。
+第二到第六篇說明機制，這篇反過來從症狀出發：伺服器變慢了，怎麼知道是哪一種慢、該怎麼改？用到的名詞在[第一篇：先備知識](/zh-tw/blog/nodejs-prerequisites/)說明。文中的數字是在我的筆電（12 核心）上用 macOS 版 Node.js 24.19 測得的；圖重播的是測量結果，並不是在你的瀏覽器裡執行 Node.js。
 
 ## 先分辨：主執行緒忙，還是執行緒池忙？
 
 前幾篇看到，工作會卡在兩個地方：
 
-- **主執行緒**：一段 JavaScript 執行太久，其他 callback 全部要等（[第五篇](/zh-tw/blog/nodejs-slow-code-blocks-everything/)）。
-- **執行緒池**：四條執行緒都在忙，新的工作只能排隊（[第二篇](/zh-tw/blog/nodejs-thread-pool-queue/)）。
+- **主執行緒**：一段 JavaScript 執行太久，其他 callback 全部要等（[第六篇](/zh-tw/blog/nodejs-slow-code-blocks-everything/)）。
+- **執行緒池**：四條執行緒都在忙，新的工作只能排隊（[第三篇](/zh-tw/blog/nodejs-thread-pool-queue/)）。
 
 兩種的修法不同，所以第一步是分辨是哪一種。Node.js 內建的 [`monitorEventLoopDelay()`](https://nodejs.org/api/perf_hooks.html#perf_hooksmonitoreventloopdelayoptions) 可以量「事件迴圈延遲」：它設一個每 10 ms 該執行一次的計時器，記錄每次執行實際上和前一次隔了多久。主執行緒被占住時計時器跑不了，所以被占住越久，量到的數字就越大。下面的程式每秒印出這一秒內的最大值：
 
@@ -118,7 +118,7 @@ function isValidName(name) {
 
 這次程式沒有寫錯，報表就是要算這麼久。這裡只有半秒；如果要算十秒，其他請求就全部等十秒，健康檢查也會逾時。
 
-**修正。** 把計算移到 worker 執行緒（[第五篇](/zh-tw/blog/nodejs-slow-code-blocks-everything/)提過），主執行緒只等結果：
+**修正。** 把計算移到 worker 執行緒（[第六篇](/zh-tw/blog/nodejs-slow-code-blocks-everything/)提過），主執行緒只等結果：
 
 ```js
 // report-worker.js: buildReport() 從 server.js 搬到這裡
@@ -151,7 +151,7 @@ if (url.pathname === '/report') {
 
 同時送出 8 個 `/login`，50 ms 後送 `/lookup` 和 `/health`。查主機名稱花了 255 ms，平常不到 1 ms。但 `/health` 還是 1 ms，事件迴圈延遲只有 13 ms。
 
-主執行緒沒事，所以不是前兩種問題。接著看執行緒池：這段時間伺服器是不是同時做了很多會用到執行緒池的呼叫？[第一篇](/zh-tw/blog/nodejs-where-a-call-waits/#一次呼叫經過哪些層)列出了有哪些。這裡正是如此：`crypto.pbkdf2()` 在執行緒池上算，四條執行緒先算前四個（167–224 ms 完成），再算後四個（311–390 ms 完成）。`dns.lookup()` 也要用執行緒池（[第一篇](/zh-tw/blog/nodejs-where-a-call-waits/)），它排在第九個：先空出來的執行緒會被還在等的四個雜湊拿走，要等到其中第一個算完（300 ms 出頭）才輪到它。所以 50 ms 時送出的查詢花了 255 ms。`http.get()` 連主機名稱時會先呼叫 `dns.lookup()`，所以伺服器對外的請求只要需要開新連線，都會慢這麼多。
+主執行緒沒事，所以不是前兩種問題。接著看執行緒池：這段時間伺服器是不是同時做了很多會用到執行緒池的呼叫？[第二篇](/zh-tw/blog/nodejs-where-a-call-waits/#一次呼叫經過哪些層)列出了有哪些。這裡正是如此：`crypto.pbkdf2()` 在執行緒池上算，四條執行緒先算前四個（167–224 ms 完成），再算後四個（311–390 ms 完成）。`dns.lookup()` 也要用執行緒池（[第二篇](/zh-tw/blog/nodejs-where-a-call-waits/)），它排在第九個：先空出來的執行緒會被還在等的四個雜湊拿走，要等到其中第一個算完（300 ms 出頭）才輪到它。所以 50 ms 時送出的查詢花了 255 ms。`http.get()` 連主機名稱時會先呼叫 `dns.lookup()`，所以伺服器對外的請求只要需要開新連線，都會慢這麼多。
 
 **修正。** 啟動時加大執行緒池：
 
@@ -162,15 +162,15 @@ UV_THREADPOOL_SIZE=16 node server.js
 八個雜湊同時算（158–233 ms 完成），還有執行緒空著，查主機名稱不到 1 ms 就完成。加大執行緒池後就不用等，也證實了剛才是在執行緒池排隊。兩個限制：
 
 - 要有執行緒空著才有用。我設成 8 再測一次，八個雜湊剛好占滿，查主機名稱仍然等了 124 ms。
-- 加大執行緒池只是讓工作不用排隊，不會讓每個雜湊算得更快（[第二篇](/zh-tw/blog/nodejs-thread-pool-queue/)）。
+- 加大執行緒池只是讓工作不用排隊，不會讓每個雜湊算得更快（[第三篇](/zh-tw/blog/nodejs-thread-pool-queue/)）。
 
 ## 同一類的其他問題
 
 下面三種都是占住主執行緒，所以事件迴圈延遲都會變大，查法和症狀一、二相同：
 
 - **解析很大的 JSON。** 我測過：`JSON.parse()` 解析一個 22 MB 的字串花了 94 ms。上面那份指南把它叫做 JSON DOS。
-- **不斷加入 `process.nextTick()` callback。** 我連續加入三百萬個，設定 10 ms 後執行的計時器到 148 ms 才執行；原因在[第三篇](/zh-tw/blog/nodejs-event-loop-phases/#為什麼-io-一定輪得到)。
-- **在請求的 callback 裡用同步呼叫**，例如 `fs.readFileSync()`（[第一篇](/zh-tw/blog/nodejs-where-a-call-waits/)）。
+- **不斷加入 `process.nextTick()` callback。** 我連續加入三百萬個，設定 10 ms 後執行的計時器到 148 ms 才執行；原因在[第四篇](/zh-tw/blog/nodejs-event-loop-phases/#為什麼-io-一定輪得到)。
+- **在請求的 callback 裡用同步呼叫**，例如 `fs.readFileSync()`（[第二篇](/zh-tw/blog/nodejs-where-a-call-waits/)）。
 
 ## 重點
 
